@@ -337,20 +337,83 @@ class _QueueCard extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 6),
-                  OutlinedButton.icon(
-                    onPressed: () {
-                      ProductLookupService.openGooglePriceSearch(
-                        barcode: entry.barcode,
-                        name: entry.matchedName,
-                        brand: entry.matchedBrand,
-                      );
+                  PopupMenuButton<String>(
+                    tooltip: 'Check Indian MRP online',
+                    onSelected: (choice) {
+                      switch (choice) {
+                        case 'google':
+                          ProductLookupService.openGooglePriceSearch(
+                            barcode: entry.barcode,
+                            name: entry.matchedName,
+                            brand: entry.matchedBrand,
+                          );
+                        case 'official':
+                          ProductLookupService.openOfficialSiteSearch(
+                            barcode: entry.barcode,
+                            name: entry.matchedName,
+                            brand: entry.matchedBrand,
+                          );
+                        case 'amazon':
+                          ProductLookupService.openAmazonIndiaSearch(
+                            name: entry.matchedName,
+                            brand: entry.matchedBrand,
+                          );
+                        case 'flipkart':
+                          ProductLookupService.openFlipkartSearch(
+                            name: entry.matchedName,
+                            brand: entry.matchedBrand,
+                          );
+                      }
                     },
-                    icon: const Icon(Icons.travel_explore_rounded, size: 14),
-                    label: const Text('Google Price'),
-                    style: OutlinedButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      textStyle: const TextStyle(fontSize: 11.5),
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(
+                        value: 'google',
+                        child: ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(Icons.travel_explore_rounded, size: 18),
+                          title: Text('Google India MRP'),
+                        ),
+                      ),
+                      PopupMenuItem(
+                        value: 'official',
+                        child: ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(Icons.language_rounded, size: 18),
+                          title: Text('Official Site'),
+                        ),
+                      ),
+                      PopupMenuItem(
+                        value: 'amazon',
+                        child: ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(Icons.shopping_bag_outlined, size: 18),
+                          title: Text('Amazon.in'),
+                        ),
+                      ),
+                      PopupMenuItem(
+                        value: 'flipkart',
+                        child: ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(Icons.storefront_outlined, size: 18),
+                          title: Text('Flipkart'),
+                        ),
+                      ),
+                    ],
+                    child: IgnorePointer(
+                      child: OutlinedButton.icon(
+                        onPressed: () {},
+                        icon: const Icon(Icons.travel_explore_rounded, size: 14),
+                        label: const Text('Check Price'),
+                        style: OutlinedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          textStyle: const TextStyle(fontSize: 11.5),
+                        ),
+                      ),
                     ),
                   ),
                   const Spacer(),

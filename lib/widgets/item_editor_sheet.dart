@@ -203,21 +203,60 @@ class _ItemEditorFormState extends State<_ItemEditorForm> {
                 ),
               ),
               const SizedBox(height: 14),
-              OutlinedButton.icon(
-                onPressed: () {
-                  ProductLookupService.openGooglePriceSearch(
-                    barcode: _barcodeCtrl.text.trim(),
-                    name: _nameCtrl.text.trim(),
-                    brand: _brandCtrl.text.trim(),
-                  );
-                },
-                icon: const Icon(Icons.travel_explore_rounded, size: 18),
-                label: const Text('Search Price on Google'),
-                style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
+              Text(
+                'Check Indian MRP (₹):',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  ActionChip(
+                    avatar: const Icon(Icons.travel_explore_rounded, size: 15),
+                    label: const Text('Google India'),
+                    onPressed: () => ProductLookupService.openGooglePriceSearch(
+                      barcode: _barcodeCtrl.text.trim(),
+                      name: _nameCtrl.text.trim(),
+                      brand: _brandCtrl.text.trim(),
+                    ),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  ActionChip(
+                    avatar: const Icon(Icons.language_rounded, size: 15),
+                    label: const Text('Official Site'),
+                    onPressed: () => ProductLookupService.openOfficialSiteSearch(
+                      barcode: _barcodeCtrl.text.trim(),
+                      name: _nameCtrl.text.trim(),
+                      brand: _brandCtrl.text.trim(),
+                    ),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  ActionChip(
+                    avatar: const Icon(Icons.shopping_bag_outlined, size: 15),
+                    label: const Text('Amazon.in'),
+                    onPressed: () => ProductLookupService.openAmazonIndiaSearch(
+                      name: _nameCtrl.text.trim(),
+                      brand: _brandCtrl.text.trim(),
+                    ),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  ActionChip(
+                    avatar: const Icon(Icons.storefront_outlined, size: 15),
+                    label: const Text('Flipkart'),
+                    onPressed: () => ProductLookupService.openFlipkartSearch(
+                      name: _nameCtrl.text.trim(),
+                      brand: _brandCtrl.text.trim(),
+                    ),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
               FilledButton.icon(
                 onPressed: _save,
                 icon: const Icon(Icons.check_rounded),

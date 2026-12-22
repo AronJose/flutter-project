@@ -110,10 +110,62 @@ class ProductLookupService {
     return launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 
+  /// Opens Google India searching specifically for the brand's official site listing & Indian MRP.
+  static Future<bool> openOfficialSiteSearch({
+    String? barcode,
+    String? name,
+    String? brand,
+  }) async {
+    final parts = <String>[
+      if (brand != null && brand.trim().isNotEmpty) brand.trim(),
+      if (name != null && name.trim().isNotEmpty) name.trim(),
+      if (barcode != null && barcode.trim().isNotEmpty) barcode.trim(),
+      'official site',
+      'price India',
+    ];
+    final query = parts.join(' ').trim();
+    if (query.isEmpty) return false;
+    final uri = Uri.https('www.google.co.in', '/search', {
+      'q': query,
+      'gl': 'in',
+    });
+    return launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+
+  /// Opens Amazon India search results for this product.
+  static Future<bool> openAmazonIndiaSearch({
+    String? name,
+    String? brand,
+  }) async {
+    final query = [
+      if (brand != null && brand.trim().isNotEmpty) brand.trim(),
+      if (name != null && name.trim().isNotEmpty) name.trim(),
+    ].join(' ').trim();
+    if (query.isEmpty) return false;
+    final uri = Uri.https('www.amazon.in', '/s', {'k': query});
+    return launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+
+  /// Opens Flipkart search results for this product.
+  static Future<bool> openFlipkartSearch({
+    String? name,
+    String? brand,
+  }) async {
+    final query = [
+      if (brand != null && brand.trim().isNotEmpty) brand.trim(),
+      if (name != null && name.trim().isNotEmpty) name.trim(),
+    ].join(' ').trim();
+    if (query.isEmpty) return false;
+    final uri = Uri.https('www.flipkart.com', '/search', {'q': query});
+    return launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+
   /// Cleans product title to keep only the exact core product name.
   static String cleanProductName(String raw) {
     var name = raw.trim();
     if (name.isEmpty) return '';
+    // Fix common mojibake trademark glyphs returned by third-party barcode databases.
+    name = name.replaceAll('AÂ®', '').replaceAll('Â®', '').replaceAll('®', '').replaceAll('™', '');
     // Remove common ecommerce suffixes after pipe/dash separators.
     name = name.replaceAll(
       RegExp(
@@ -346,20 +398,62 @@ class ProductLookupService {
   }
 
   Future<LookupResult?> _lookupOpenFoodFacts(String barcode) async {
+    final first = await _queryOpenFactsHost(
+      host: 'world.openfoodfacts.org',
+      sourceLabel: 'Open Food Facts',
+      barcode: barcode,
+    );
+    if (first.result != null) return first.result;
+
+    // Smart cross-database routing for beauty/cosmetic/general retail barcodes (e.g. Cetaphil).
+    final hint = first.hint.toLowerCase();
+    final fallbacks = <(String, String)>[
+      if (hint.contains('beauty'))
+        ('world.openbeautyfacts.org', 'Open Beauty Facts'),
+      if (hint.contains('product'))
+        ('world.openproductsfacts.org', 'Open Products Facts'),
+      if (!hint.contains('beauty'))
+        ('world.openbeautyfacts.org', 'Open Beauty Facts'),
+      if (!hint.contains('product'))
+        ('world.openproductsfacts.org', 'Open Products Facts'),
+    ];
+
+    for (final (host, label) in fallbacks) {
+      final attempt = await _queryOpenFactsHost(
+        host: host,
+        sourceLabel: label,
+        barcode: barcode,
+      );
+      if (attempt.result != null) return attempt.result;
+    }
+    return null;
+  }
+
+  Future<({LookupResult? result, String hint})> _queryOpenFactsHost({
+    required String host,
+    required String sourceLabel,
+    required String barcode,
+  }) async {
     try {
       final uri = Uri.https(
-        'world.openfoodfacts.org',
+        host,
         '/api/v2/product/$barcode.json',
         {'fields': 'product_name,product_name_en,brands,image_small_url'},
       );
       final response = await _client
           .get(uri, headers: {'User-Agent': 'ScanBillAI/1.0 (Flutter POS)'})
-          .timeout(const Duration(seconds: 7));
-      if (response.statusCode != 200) return null;
+          .timeout(const Duration(seconds: 6));
+      if (response.statusCode != 200) return (result: null, hint: '');
       final data = jsonDecode(response.body);
-      if (data is! Map || data['status'] != 1) return null;
+      if (data is! Map) return (result: null, hint: '');
+      if (data['status'] != 1) {
+        return (
+          result: null,
+          hint: data['status_verbose']?.toString() ?? '',
+        );
+      }
       final product = data['product'];
-      if (product is! Map) return null;
+      if (product is! Map) return (result: null, hint: '');
 
       final rawName =
           (product['product_name_en']?.toString().trim().isNotEmpty == true
@@ -369,18 +463,22 @@ class ProductLookupService {
       final exactName = cleanProductName(rawName);
       final brand = cleanBrandName(product['brands']?.toString() ?? '');
 
-      if (exactName.isEmpty) return null;
-      return LookupResult(
-        found: true,
-        name: exactName,
-        brand: brand,
-        price: 0.0,
-        source: 'Open Food Facts',
-        imageUrl: product['image_small_url']?.toString(),
-        message: 'Found exact name — tap Google Price or Edit for MRP.',
+      if (exactName.isEmpty) return (result: null, hint: '');
+      return (
+        result: LookupResult(
+          found: true,
+          name: exactName,
+          brand: brand,
+          price: 0.0,
+          source: sourceLabel,
+          imageUrl: product['image_small_url']?.toString(),
+          message:
+              'Found exact name — tap Google / Official Site / Edit for Indian MRP (₹).',
+        ),
+        hint: '',
       );
     } catch (_) {
-      return null;
+      return (result: null, hint: '');
     }
   }
 
