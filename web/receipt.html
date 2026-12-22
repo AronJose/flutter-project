@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Digital Receipt • ScanBill AI</title>
+  <link rel="icon" type="image/png" href="favicon.png" />
   <style>
     :root {
       --bg: #f1f5f9;
@@ -205,6 +206,28 @@
       margin-top: 20px;
     }
 
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: 84px;
+      transform: translateX(-50%);
+      background: #0f172a;
+      color: #ffffff;
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 9px 14px;
+      border-radius: 999px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease;
+      z-index: 60;
+      white-space: nowrap;
+    }
+
+    .toast.show {
+      opacity: 1;
+    }
+
     .error-box {
       text-align: center;
       padding: 32px 16px;
@@ -326,7 +349,7 @@
       body {
         background: #ffffff;
       }
-      .appbar, .bottom-bar, .modal-backdrop {
+      .appbar, .bottom-bar, .modal-backdrop, .toast {
         display: none !important;
       }
       .container {
@@ -354,6 +377,8 @@
       </div>
     </section>
   </main>
+
+  <div class="toast" id="toast"></div>
 
   <footer class="bottom-bar" id="action-bar" style="display:none;">
     <div class="bottom-inner">
@@ -396,6 +421,13 @@
       const actionBar = document.getElementById('action-bar');
       const emailModal = document.getElementById('email-modal');
       const emailInput = document.getElementById('email-input');
+      const toast = document.getElementById('toast');
+
+      function showToast(msg) {
+        toast.textContent = msg;
+        toast.classList.add('show');
+        setTimeout(() => toast.classList.remove('show'), 2200);
+      }
 
       function escapeHtml(str) {
         return String(str ?? '')
@@ -569,6 +601,228 @@
 
       actionBar.style.display = 'block';
 
+      function wrapText(ctx, text, maxWidth) {
+        const words = String(text || '').split(/\s+/);
+        const lines = [];
+        let line = '';
+        for (const word of words) {
+          const test = line ? `${line} ${word}` : word;
+          if (ctx.measureText(test).width > maxWidth && line) {
+            lines.push(line);
+            line = word;
+          } else {
+            line = test;
+          }
+        }
+        if (line) lines.push(line);
+        return lines.length ? lines : [''];
+      }
+
+      function downloadReceiptPng() {
+        const dpr = 2;
+        const W = 420;
+        const pad = 28;
+        const innerW = W - pad * 2;
+        const tempCanvas = document.createElement('canvas');
+        const tctx = tempCanvas.getContext('2d');
+        tctx.font = '700 14px -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif';
+
+        // Measure dynamic height
+        let h = 170;
+        const metaLines = [];
+        metaLines.push(['Invoice #', String(inv.inv || 'INV-0001')]);
+        metaLines.push(['Date', formatDate(inv.dt)]);
+        if (inv.cn) metaLines.push(['Customer', String(inv.cn)]);
+        if (inv.cp) metaLines.push(['Phone', String(inv.cp)]);
+        if (inv.ce) metaLines.push(['Email', String(inv.ce)]);
+        h += metaLines.length * 24 + 44;
+
+        const measuredItems = items.map((item) => {
+          const nameLines = wrapText(tctx, item.n || 'Item', innerW * 0.50);
+          const height = nameLines.length * 18 + (item.br ? 16 : 0) + 10;
+          h += height;
+          return { item, nameLines, height };
+        });
+
+        h += 50; // subtotal + divider
+        if (discount > 0) h += 22;
+        if (taxRate > 0) h += 22;
+        h += 95; // grand total + thanks + margin
+
+        const canvas = document.createElement('canvas');
+        canvas.width = W * dpr;
+        canvas.height = h * dpr;
+        const ctx = canvas.getContext('2d');
+        ctx.scale(dpr, dpr);
+
+        // Background
+        ctx.fillStyle = '#f1f5f9';
+        ctx.fillRect(0, 0, W, h);
+
+        // White rounded card
+        const cardX = 14, cardY = 14, cardW = W - 28, cardH = h - 28, r = 18;
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = '#e2e8f0';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(cardX, cardY, cardW, cardH, r);
+        ctx.fill();
+        ctx.stroke();
+
+        let y = 44;
+
+        // Verified pill
+        ctx.fillStyle = '#ecfdf5';
+        ctx.beginPath();
+        ctx.roundRect(W / 2 - 74, y - 16, 148, 26, 13);
+        ctx.fill();
+        ctx.fillStyle = '#047857';
+        ctx.font = '700 12px -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('✓  Verified E-Receipt', W / 2, y + 1);
+        y += 38;
+
+        // Shop header
+        ctx.fillStyle = '#0f172a';
+        ctx.font = '900 20px -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif';
+        ctx.fillText(String(inv.sn || 'ScanBill Smart Store'), W / 2, y);
+        y += 20;
+        ctx.fillStyle = '#64748b';
+        ctx.font = '400 12px -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif';
+        if (inv.sa) {
+          ctx.fillText(String(inv.sa), W / 2, y);
+          y += 16;
+        }
+        if (inv.sp) {
+          ctx.fillText(`Ph: ${inv.sp}`, W / 2, y);
+          y += 16;
+        }
+
+        function drawDivider() {
+          y += 10;
+          ctx.strokeStyle = '#e2e8f0';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(pad, y);
+          ctx.lineTo(W - pad, y);
+          ctx.stroke();
+          y += 20;
+        }
+
+        drawDivider();
+
+        // Meta rows
+        for (const [label, val] of metaLines) {
+          ctx.textAlign = 'left';
+          ctx.fillStyle = '#64748b';
+          ctx.font = '400 13px -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif';
+          ctx.fillText(label, pad, y);
+          ctx.textAlign = 'right';
+          ctx.fillStyle = '#0f172a';
+          ctx.font = '600 13px -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif';
+          ctx.fillText(val, W - pad, y);
+          y += 22;
+        }
+
+        drawDivider();
+
+        // Table headers
+        ctx.font = '800 11px -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif';
+        ctx.fillStyle = '#0f172a';
+        ctx.textAlign = 'left';
+        ctx.fillText('ITEM', pad, y);
+        ctx.textAlign = 'center';
+        ctx.fillText('QTY', pad + innerW * 0.62, y);
+        ctx.textAlign = 'right';
+        ctx.fillText('AMOUNT', W - pad, y);
+        y += 20;
+
+        // Items
+        for (const { item, nameLines } of measuredItems) {
+          const price = Number(item.p || 0);
+          const qty = Number(item.q || 1);
+          const lineTotal = price * qty;
+          const priceDisp = Number.isInteger(price) ? price.toFixed(0) : price.toFixed(2);
+          const rowStart = y;
+
+          ctx.textAlign = 'left';
+          ctx.fillStyle = '#0f172a';
+          ctx.font = '700 13.5px -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif';
+          for (const nl of nameLines) {
+            ctx.fillText(nl, pad, y);
+            y += 17;
+          }
+          if (item.br) {
+            ctx.fillStyle = '#64748b';
+            ctx.font = '400 11.5px -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif';
+            ctx.fillText(String(item.br), pad, y);
+            y += 15;
+          }
+
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#0f172a';
+          ctx.font = '400 12.5px -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif';
+          ctx.fillText(`${qty} × ${priceDisp}`, pad + innerW * 0.62, rowStart);
+
+          ctx.textAlign = 'right';
+          ctx.font = '700 13.5px -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif';
+          ctx.fillText(fmt(lineTotal), W - pad, rowStart);
+          y += 10;
+        }
+
+        drawDivider();
+
+        // Totals
+        const drawSummary = (label, value) => {
+          ctx.textAlign = 'left';
+          ctx.fillStyle = '#64748b';
+          ctx.font = '400 13px -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif';
+          ctx.fillText(label, pad, y);
+          ctx.textAlign = 'right';
+          ctx.fillStyle = '#0f172a';
+          ctx.font = '600 13px -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif';
+          ctx.fillText(value, W - pad, y);
+          y += 21;
+        };
+
+        drawSummary('Subtotal', fmt(subtotal));
+        if (discount > 0) drawSummary('Discount', `-${fmt(discount)}`);
+        if (taxRate > 0) drawSummary(`GST (${taxRate.toFixed(0)}%)`, fmt(tax));
+
+        y += 8;
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#0f172a';
+        ctx.font = '900 15.5px -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif';
+        ctx.fillText('GRAND TOTAL', pad, y);
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#0f766e';
+        ctx.font = '900 22px -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif';
+        ctx.fillText(fmt(grandTotal), W - pad, y);
+
+        y += 32;
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#64748b';
+        ctx.font = '600 12.5px -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif';
+        ctx.fillText('Thank you for shopping with us!', W / 2, y);
+
+        const safeInv = String(inv.inv || 'receipt').replace(/[^A-Za-z0-9_-]/g, '_');
+        canvas.toBlob((blob) => {
+          if (!blob) {
+            window.print();
+            return;
+          }
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `${safeInv}.png`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1500);
+          showToast(`Saved ${safeInv}.png`);
+        }, 'image/png');
+      }
+
       function openMail(address) {
         const subject = `Receipt ${inv.inv || ''} - ${inv.sn || 'ScanBill AI'}`;
         const body = formatPlainText(inv);
@@ -580,8 +834,11 @@
       });
 
       document.getElementById('btn-save').addEventListener('click', () => {
-        // Trigger clean print-to-PDF sheet (works on both Android Chrome and iOS Safari).
-        window.print();
+        try {
+          downloadReceiptPng();
+        } catch (_) {
+          window.print();
+        }
       });
 
       document.getElementById('btn-email').addEventListener('click', () => {

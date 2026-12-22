@@ -223,6 +223,9 @@ class CatalogProduct {
 }
 
 class ShopSettings {
+  static const String defaultReceiptBaseUrl =
+      'https://aronjose.github.io/flutter-project';
+
   final String shopName;
   final String shopAddress;
   final String shopPhone;
@@ -238,7 +241,7 @@ class ShopSettings {
     this.shopPhone = '+91 98765 43210',
     this.currencySymbol = '₹',
     this.defaultTaxRate = 0.0,
-    this.receiptBaseUrl = '',
+    this.receiptBaseUrl = defaultReceiptBaseUrl,
     this.googleApiKey = '',
     this.googleCseId = '',
   });
@@ -285,7 +288,10 @@ class ShopSettings {
         shopPhone: json['shopPhone']?.toString() ?? '+91 98765 43210',
         currencySymbol: json['currencySymbol']?.toString() ?? '₹',
         defaultTaxRate: (json['defaultTaxRate'] as num?)?.toDouble() ?? 0.0,
-        receiptBaseUrl: json['receiptBaseUrl']?.toString() ?? '',
+        receiptBaseUrl:
+            (json['receiptBaseUrl']?.toString().trim().isNotEmpty ?? false)
+                ? json['receiptBaseUrl'].toString().trim()
+                : defaultReceiptBaseUrl,
         googleApiKey: json['googleApiKey']?.toString() ?? '',
         googleCseId: json['googleCseId']?.toString() ?? '',
       );
