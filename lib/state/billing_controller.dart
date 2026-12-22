@@ -97,7 +97,7 @@ class BillingController extends ChangeNotifier {
   double get grandTotal => taxableAmount + taxAmount;
 
   String formatMoney(double value) =>
-      '${_settings.currencySymbol}${value.toStringAsFixed(2)}';
+      formatIndianCurrency(value, symbol: _settings.currencySymbol);
 
   String _nextId(String prefix) =>
       '${prefix}_${DateTime.now().microsecondsSinceEpoch}_${_idCounter++}';

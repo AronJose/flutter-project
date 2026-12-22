@@ -2,6 +2,15 @@ import 'dart:convert';
 
 import 'package:intl/intl.dart';
 
+String formatIndianCurrency(double value, {String symbol = '₹'}) {
+  final formatter = NumberFormat.currency(
+    locale: 'en_IN',
+    symbol: symbol,
+    decimalDigits: 2,
+  );
+  return formatter.format(value);
+}
+
 enum LookupStatus {
   queued,
   searching,
@@ -340,7 +349,8 @@ class Invoice {
 
   double get grandTotal => taxableAmount + taxAmount;
 
-  String formatMoney(double value) => '$currencySymbol${value.toStringAsFixed(2)}';
+  String formatMoney(double value) =>
+      formatIndianCurrency(value, symbol: currencySymbol);
 
   String get formattedDate => DateFormat('dd MMM yyyy, hh:mm a').format(createdAt);
 

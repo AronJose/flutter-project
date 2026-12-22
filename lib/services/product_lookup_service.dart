@@ -86,7 +86,7 @@ class ProductLookupService {
     for (final p in demoCatalog) p.barcode: p,
   };
 
-  /// Opens a real Google Search tab/browser for checking the live MRP price.
+  /// Opens a real Google India Search tab/browser for checking the live Indian MRP price.
   static Future<bool> openGooglePriceSearch({
     String? barcode,
     String? name,
@@ -97,13 +97,16 @@ class ProductLookupService {
       if (brand != null && brand.trim().isNotEmpty) brand.trim(),
       if (name != null && name.trim().isNotEmpty) name.trim(),
       if (barcode != null && barcode.trim().isNotEmpty) barcode.trim(),
-      'price',
       'MRP',
+      'price in India',
       currencyCode,
     ];
     final query = parts.join(' ').trim();
     if (query.isEmpty) return false;
-    final uri = Uri.https('www.google.com', '/search', {'q': query});
+    final uri = Uri.https('www.google.co.in', '/search', {
+      'q': query,
+      'gl': 'in',
+    });
     return launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 
@@ -209,17 +212,7 @@ class ProductLookupService {
         }
       }
 
-      // On Android native, also check UPCitemdb if price is still missing.
-      if (price <= 0 && !kIsWeb) {
-        final upcResult = await _lookupUpcItemDb(barcode);
-        if (upcResult != null && upcResult.hasPrice) {
-          price = upcResult.price;
-          source = 'Open Food Facts + UPCitemdb';
-          message = 'Found exact name & reference price — tap Edit to adjust MRP.';
-        }
-      }
-
-      // If still no price, check cached product name/demo fallback price.
+      // Only apply Indian (INR) prices automatically — never slap ₹ on foreign USD prices.
       if (price <= 0 && cachedProduct != null && cachedProduct.price > 0) {
         price = cachedProduct.price;
         source = 'Saved Catalog';
@@ -228,7 +221,7 @@ class ProductLookupService {
         if (demo != null) {
           price = demo.price;
           source = 'Open Food Facts';
-          message = 'Found exact name online — tap Edit or Google to verify MRP.';
+          message = 'Found exact name online — tap Google Price or Edit to verify Indian MRP (₹).';
         }
       }
 
@@ -290,7 +283,9 @@ class ProductLookupService {
       final uri = Uri.https('www.googleapis.com', '/customsearch/v1', {
         'key': settings.googleApiKey.trim(),
         'cx': settings.googleCseId.trim(),
-        'q': '"$barcode" price MRP INR',
+        'q': '"$barcode" MRP price India INR',
+        'gl': 'in',
+        'cr': 'countryIN',
         'num': '5',
       });
       final response = await _client.get(uri).timeout(const Duration(seconds: 7));
@@ -314,7 +309,7 @@ class ProductLookupService {
             for (final offer in offers) {
               if (offer is Map && offer['price'] != null) {
                 final cur = offer['pricecurrency']?.toString().toUpperCase() ?? '';
-                if (cur.isEmpty || cur == 'INR') {
+                if (cur == 'INR') {
                   final parsed = double.tryParse(
                     offer['price'].toString().replaceAll(',', ''),
                   );
@@ -442,16 +437,17 @@ class ProductLookupService {
           images is List && images.isNotEmpty ? images.first.toString() : null;
 
       if (title.isEmpty) return null;
+      // UPCitemdb prices are in USD, never treat them directly as Indian Rupees (₹).
       return LookupResult(
         found: true,
         name: title,
         brand: brand,
-        price: lowestPrice,
+        price: 0.0,
         source: 'UPCitemdb',
         imageUrl: imageUrl,
         message: lowestPrice > 0
-            ? 'Found exact name & reference price — tap Edit to verify MRP.'
-            : 'Found exact name — tap Google Price or Edit for MRP.',
+            ? 'Found online (Ref: ~\$${lowestPrice.toStringAsFixed(2)} USD) — tap Google Price or Edit for Indian MRP (₹).'
+            : 'Found exact name — tap Google Price or Edit for Indian MRP (₹).',
       );
     } catch (_) {
       return null;

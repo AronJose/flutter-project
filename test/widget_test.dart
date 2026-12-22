@@ -98,6 +98,8 @@ void main() {
       ProductLookupService.cleanBrandName('NESTLE INDIA PVT. LTD.'),
       'Nestle India',
     );
+    expect(formatIndianCurrency(125000), '₹1,25,000.00');
+    expect(formatIndianCurrency(26.25), '₹26.25');
   });
 
   test('Invoice totals and QR payload round-trip', () {

@@ -20,7 +20,7 @@ class ReceiptService {
   }) async {
     final doc = pw.Document();
     final cur = _pdfCurrency(invoice.currencySymbol);
-    String fmt(double v) => '$cur${v.toStringAsFixed(2)}';
+    String fmt(double v) => formatIndianCurrency(v, symbol: cur);
 
     final qrPayload = qrData ?? invoice.toFormattedText();
 

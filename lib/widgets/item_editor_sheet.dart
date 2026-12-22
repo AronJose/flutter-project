@@ -161,7 +161,7 @@ class _ItemEditorFormState extends State<_ItemEditorForm> {
                           const TextInputType.numberWithOptions(decimal: true),
                       textInputAction: TextInputAction.next,
                       decoration: InputDecoration(
-                        labelText: 'Price (${widget.currencySymbol}) *',
+                        labelText: 'Indian MRP (${widget.currencySymbol}) *',
                         prefixIcon: const Icon(Icons.currency_rupee),
                       ),
                       validator: (v) {
