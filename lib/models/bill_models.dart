@@ -108,6 +108,9 @@ class QueueEntry {
   final String? matchedName;
   final String? matchedBrand;
   final double? matchedPrice;
+  final int quantity;
+  final int pendingRepeat;
+  final bool isQuantityUpdate;
   final DateTime createdAt;
   final String? itemId;
 
@@ -120,6 +123,9 @@ class QueueEntry {
     this.matchedName,
     this.matchedBrand,
     this.matchedPrice,
+    this.quantity = 1,
+    this.pendingRepeat = 0,
+    this.isQuantityUpdate = false,
     required this.createdAt,
     this.itemId,
   });
@@ -131,6 +137,10 @@ class QueueEntry {
     String? matchedName,
     String? matchedBrand,
     double? matchedPrice,
+    int? quantity,
+    int? pendingRepeat,
+    bool? isQuantityUpdate,
+    DateTime? createdAt,
     String? itemId,
   }) {
     return QueueEntry(
@@ -142,7 +152,10 @@ class QueueEntry {
       matchedName: matchedName ?? this.matchedName,
       matchedBrand: matchedBrand ?? this.matchedBrand,
       matchedPrice: matchedPrice ?? this.matchedPrice,
-      createdAt: createdAt,
+      quantity: quantity ?? this.quantity,
+      pendingRepeat: pendingRepeat ?? this.pendingRepeat,
+      isQuantityUpdate: isQuantityUpdate ?? this.isQuantityUpdate,
+      createdAt: createdAt ?? this.createdAt,
       itemId: itemId ?? this.itemId,
     );
   }

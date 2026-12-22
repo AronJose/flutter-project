@@ -1,10 +1,10 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_project/main.dart';
 import 'package:flutter_project/models/bill_models.dart';
 import 'package:flutter_project/services/product_lookup_service.dart';
 import 'package:flutter_project/services/storage_service.dart';
 import 'package:flutter_project/state/billing_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 class _FakeLookupService extends ProductLookupService {
   final List<String> lookupOrder = [];
@@ -15,8 +15,8 @@ class _FakeLookupService extends ProductLookupService {
     required ShopSettings settings,
   }) async {
     lookupOrder.add(rawBarcode);
-    await Future<void>.delayed(const Duration(milliseconds: 10));
-    if (rawBarcode == '111') {
+    await Future<void>.delayed(const Duration(milliseconds: 25));
+    if (rawBarcode == '111' || rawBarcode == '000000111') {
       return const LookupResult(
         found: true,
         name: 'Test Chips',
@@ -110,27 +110,47 @@ void main() {
     expect(decoded.grandTotal, closeTo(129.8, 0.001));
   });
 
-  test('BillingController processes queued barcodes sequentially and bumps duplicates',
-      () async {
+  test('Duplicate scans update ONLY quantity in items and queueLog', () async {
     final fakeLookup = _FakeLookupService();
     final controller = BillingController(
       lookupService: fakeLookup,
       storageService: _MemoryStorageService(),
     );
 
-    controller.enqueueBarcode('111');
+    // Enqueue same barcode twice while still searching -> only 1 lookup, 1 row, Qty 2.
+    final first = controller.enqueueBarcode('111');
+    final whileSearching = controller.enqueueBarcode('111');
+    expect(first.outcome, EnqueueOutcome.queuedNew);
+    expect(whileSearching.outcome, EnqueueOutcome.alreadyQueued);
+    expect(controller.queueLog.length, 1);
+
+    // Enqueue a second distinct barcode -> FIFO order preserved.
     controller.enqueueBarcode('222');
-    await Future<void>.delayed(const Duration(milliseconds: 100));
+    await Future<void>.delayed(const Duration(milliseconds: 120));
 
     expect(fakeLookup.lookupOrder, ['111', '222']);
     expect(controller.items.length, 2);
-    expect(controller.subtotal, 60.0);
-
-    // Duplicate scan bumps quantity instead of creating a new line.
-    controller.enqueueBarcode('111', bypassCooldown: true);
-    expect(controller.items.length, 2);
-    expect(controller.totalQuantity, 3);
+    expect(controller.queueLog.length, 2);
+    expect(controller.items.firstWhere((i) => i.barcode == '111').quantity, 2);
     expect(controller.subtotal, 80.0);
+
+    // Scan barcode '111' again after completion -> updates ONLY quantity, zero new rows.
+    final repeat = controller.enqueueBarcode('111');
+    expect(repeat.outcome, EnqueueOutcome.quantityUpdated);
+    expect(repeat.quantity, 3);
+    expect(controller.items.length, 2);
+    expect(controller.queueLog.length, 2);
+    expect(controller.items.firstWhere((i) => i.barcode == '111').quantity, 3);
+    expect(controller.queueLog.first.isQuantityUpdate, isTrue);
+    expect(controller.queueLog.first.quantity, 3);
+    expect(controller.subtotal, 100.0);
+
+    // Leading-zero variant of same barcode also merges into existing line.
+    final variant = controller.enqueueBarcode('000000111');
+    expect(variant.outcome, EnqueueOutcome.quantityUpdated);
+    expect(controller.items.length, 2);
+    expect(controller.queueLog.length, 2);
+    expect(controller.items.firstWhere((i) => i.barcode == '111').quantity, 4);
   });
 
   testWidgets('Customer receipt standalone view renders Print, Save, and Email',

@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import '../models/bill_models.dart';
@@ -255,6 +256,7 @@ class ProductLookupService {
   }
 
   Future<LookupResult?> _lookupUpcItemDb(String barcode) async {
+    if (kIsWeb) return null;
     try {
       final uri = Uri.https(
         'api.upcitemdb.com',

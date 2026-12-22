@@ -8,6 +8,31 @@ import '../models/bill_models.dart';
 import '../services/product_lookup_service.dart';
 import '../services/storage_service.dart';
 
+enum EnqueueOutcome {
+  ignored,
+  queuedNew,
+  quantityUpdated,
+  alreadyQueued,
+}
+
+class EnqueueResult {
+  final EnqueueOutcome outcome;
+  final String barcode;
+  final String? entryId;
+  final int quantity;
+  final String message;
+
+  const EnqueueResult({
+    required this.outcome,
+    required this.barcode,
+    this.entryId,
+    this.quantity = 1,
+    required this.message,
+  });
+
+  bool get accepted => outcome != EnqueueOutcome.ignored;
+}
+
 class BillingController extends ChangeNotifier {
   final ProductLookupService _lookupService;
   final StorageService _storageService;
@@ -17,8 +42,6 @@ class BillingController extends ChangeNotifier {
   final List<BillItem> _items = [];
   final List<QueueEntry> _queueLog = [];
   final Queue<String> _pendingQueueIds = Queue<String>();
-
-  final Map<String, DateTime> _lastScanAt = {};
 
   bool _isProcessingQueue = false;
   bool _initialized = false;
@@ -76,6 +99,50 @@ class BillingController extends ChangeNotifier {
   String _nextId(String prefix) =>
       '${prefix}_${DateTime.now().microsecondsSinceEpoch}_${_idCounter++}';
 
+  /// Normalizes EAN-13 / UPC-A variants with leading zeros so the same barcode matches.
+  String canonicalBarcode(String raw) {
+    final trimmed = raw.trim();
+    if (RegExp(r'^\d+$').hasMatch(trimmed) && trimmed.length > 8) {
+      final stripped = trimmed.replaceFirst(RegExp(r'^0+'), '');
+      return stripped.isEmpty ? trimmed : stripped;
+    }
+    return trimmed;
+  }
+
+  int _findItemIndexByBarcode(String barcode) {
+    final key = canonicalBarcode(barcode);
+    return _items.indexWhere((i) => canonicalBarcode(i.barcode) == key);
+  }
+
+  int _findItemIndexByNameBrand(String name, String brand) {
+    final normName = name.trim().toLowerCase();
+    final normBrand = brand.trim().toLowerCase();
+    if (normName.isEmpty) return -1;
+    return _items.indexWhere(
+      (i) =>
+          i.name.trim().toLowerCase() == normName &&
+          i.brand.trim().toLowerCase() == normBrand,
+    );
+  }
+
+  int _findQueueIndexByBarcode(String barcode) {
+    final key = canonicalBarcode(barcode);
+    return _queueLog.indexWhere((e) => canonicalBarcode(e.barcode) == key);
+  }
+
+  QueueEntry? findQueueEntryById(String? entryId) {
+    if (entryId == null) return null;
+    for (final entry in _queueLog) {
+      if (entry.id == entryId) return entry;
+    }
+    return null;
+  }
+
+  QueueEntry? findQueueEntryByBarcode(String barcode) {
+    final idx = _findQueueIndexByBarcode(barcode);
+    return idx == -1 ? null : _queueLog[idx];
+  }
+
   Future<void> init() async {
     if (_initialized) return;
     _settings = await _storageService.loadSettings();
@@ -88,46 +155,125 @@ class BillingController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Adds a scanned barcode into the AI Bot lookup queue without blocking scanning.
-  /// Returns true if accepted, false if ignored as a rapid duplicate scan.
-  bool enqueueBarcode(String rawBarcode, {bool bypassCooldown = false}) {
+  /// Adds a scanned barcode into the AI Bot lookup queue without duplicating rows.
+  /// - If the product is already in the bill, ONLY its quantity increments and the
+  ///   existing queue row is updated in place (no duplicate item or queue row).
+  /// - If the barcode is already queued/searching, no second lookup is created;
+  ///   [incrementIfPending] lets explicit taps add +1 to the final quantity.
+  EnqueueResult enqueueBarcode(
+    String rawBarcode, {
+    bool incrementIfPending = true,
+  }) {
     final barcode = rawBarcode.trim();
-    if (barcode.isEmpty) return false;
+    if (barcode.isEmpty) {
+      return const EnqueueResult(
+        outcome: EnqueueOutcome.ignored,
+        barcode: '',
+        message: 'Empty barcode ignored.',
+      );
+    }
 
     final now = DateTime.now();
-    if (!bypassCooldown) {
-      final last = _lastScanAt[barcode];
-      if (last != null && now.difference(last) < const Duration(milliseconds: 1800)) {
-        return false;
-      }
-    }
-    _lastScanAt[barcode] = now;
 
-    // If this barcode is already in the cart, bump quantity immediately like a real POS.
-    final existingIndex = _items.indexWhere((i) => i.barcode == barcode);
-    if (existingIndex != -1) {
-      final existing = _items[existingIndex];
-      _items[existingIndex] = existing.copyWith(quantity: existing.quantity + 1);
-      _queueLog.insert(
-        0,
-        QueueEntry(
-          id: _nextId('q'),
-          barcode: barcode,
-          status: LookupStatus.found,
-          message: 'Added +1 to "${existing.name}" (Qty: ${existing.quantity + 1})',
-          source: 'In Cart',
-          matchedName: existing.name,
-          matchedBrand: existing.brand,
-          matchedPrice: existing.price,
-          createdAt: now,
-          itemId: existing.id,
-        ),
-      );
+    // 1. Already in cart -> update ONLY quantity, never add a duplicate row.
+    final existingCartIdx = _findItemIndexByBarcode(barcode);
+    if (existingCartIdx != -1) {
+      final existing = _items[existingCartIdx];
+      final newQty = existing.quantity + 1;
+      _items[existingCartIdx] = existing.copyWith(quantity: newQty);
+
+      final qIdx = _findQueueIndexByBarcode(barcode);
+      final updatedEntry = qIdx != -1
+          ? _queueLog.removeAt(qIdx).copyWith(
+                status: existing.needsPrice
+                    ? LookupStatus.needsPrice
+                    : LookupStatus.found,
+                source: existing.source,
+                matchedName: existing.name,
+                matchedBrand: existing.brand,
+                matchedPrice: existing.price,
+                quantity: newQty,
+                isQuantityUpdate: true,
+                createdAt: now,
+                itemId: existing.id,
+                message: 'Same product — quantity updated to $newQty',
+              )
+          : QueueEntry(
+              id: _nextId('q'),
+              barcode: barcode,
+              status: existing.needsPrice
+                  ? LookupStatus.needsPrice
+                  : LookupStatus.found,
+              source: existing.source,
+              matchedName: existing.name,
+              matchedBrand: existing.brand,
+              matchedPrice: existing.price,
+              quantity: newQty,
+              isQuantityUpdate: true,
+              createdAt: now,
+              itemId: existing.id,
+              message: 'Same product — quantity updated to $newQty',
+            );
+
+      _queueLog.insert(0, updatedEntry);
       _lastSavedInvoice = null;
       notifyListeners();
-      return true;
+      return EnqueueResult(
+        outcome: EnqueueOutcome.quantityUpdated,
+        barcode: barcode,
+        entryId: updatedEntry.id,
+        quantity: newQty,
+        message: '${existing.name} • Qty updated to $newQty',
+      );
     }
 
+    // 2. Already in queue log -> reuse the single row instead of creating duplicates.
+    final existingQueueIdx = _findQueueIndexByBarcode(barcode);
+    if (existingQueueIdx != -1) {
+      final current = _queueLog[existingQueueIdx];
+      if (current.status == LookupStatus.queued ||
+          current.status == LookupStatus.searching) {
+        final nextRepeat =
+            incrementIfPending ? current.pendingRepeat + 1 : current.pendingRepeat;
+        final plannedQty = 1 + nextRepeat;
+        if (incrementIfPending) {
+          _queueLog[existingQueueIdx] = current.copyWith(
+            pendingRepeat: nextRepeat,
+            quantity: plannedQty,
+            message: 'Already searching — will add Qty $plannedQty when found',
+          );
+          notifyListeners();
+        }
+        return EnqueueResult(
+          outcome: EnqueueOutcome.alreadyQueued,
+          barcode: barcode,
+          entryId: current.id,
+          quantity: plannedQty,
+          message: 'Already searching $barcode (Qty $plannedQty)',
+        );
+      }
+
+      // Previously not found / error -> retry using the SAME row.
+      final retried = _queueLog.removeAt(existingQueueIdx).copyWith(
+            status: LookupStatus.queued,
+            message: 'Retrying AI product lookup...',
+            isQuantityUpdate: false,
+            createdAt: now,
+          );
+      _queueLog.insert(0, retried);
+      _pendingQueueIds.add(retried.id);
+      notifyListeners();
+      _drainQueue();
+      return EnqueueResult(
+        outcome: EnqueueOutcome.queuedNew,
+        barcode: barcode,
+        entryId: retried.id,
+        quantity: retried.quantity,
+        message: 'Retrying lookup for $barcode',
+      );
+    }
+
+    // 3. Brand new barcode -> add one queue entry and process sequentially.
     final entryId = _nextId('q');
     _queueLog.insert(
       0,
@@ -136,13 +282,22 @@ class BillingController extends ChangeNotifier {
         barcode: barcode,
         status: LookupStatus.queued,
         message: 'Queued for AI product lookup...',
+        quantity: 1,
+        pendingRepeat: 0,
+        isQuantityUpdate: false,
         createdAt: now,
       ),
     );
     _pendingQueueIds.add(entryId);
     notifyListeners();
     _drainQueue();
-    return true;
+    return EnqueueResult(
+      outcome: EnqueueOutcome.queuedNew,
+      barcode: barcode,
+      entryId: entryId,
+      quantity: 1,
+      message: 'Queued barcode $barcode',
+    );
   }
 
   Future<void> _drainQueue() async {
@@ -172,25 +327,51 @@ class BillingController extends ChangeNotifier {
 
         final refreshedIdx = _queueLog.indexWhere((e) => e.id == entryId);
         if (refreshedIdx == -1) continue;
+        final currentEntry = _queueLog[refreshedIdx];
+        final addQty = 1 + currentEntry.pendingRepeat;
 
         if (result.found) {
-          final existingCartIdx = _items.indexWhere((i) => i.barcode == barcode);
+          // Deduplicate by canonical barcode OR exact same product name + brand.
+          var existingCartIdx = _findItemIndexByBarcode(barcode);
+          if (existingCartIdx == -1) {
+            existingCartIdx =
+                _findItemIndexByNameBrand(result.name, result.brand);
+          }
+
           late String itemId;
+          late int finalQty;
+          late bool wasDuplicate;
+          late double finalPrice;
+          late String finalName;
+          late String finalBrand;
+
           if (existingCartIdx != -1) {
             final current = _items[existingCartIdx];
             itemId = current.id;
-            _items[existingCartIdx] =
-                current.copyWith(quantity: current.quantity + 1);
+            finalQty = current.quantity + addQty;
+            wasDuplicate = true;
+            finalPrice = current.price > 0 ? current.price : result.price;
+            finalName = current.name;
+            finalBrand = current.brand;
+            _items[existingCartIdx] = current.copyWith(
+              quantity: finalQty,
+              price: finalPrice,
+            );
           } else {
             itemId = _nextId('item');
+            finalQty = addQty;
+            wasDuplicate = addQty > 1;
+            finalPrice = result.price;
+            finalName = result.name;
+            finalBrand = result.brand;
             _items.add(
               BillItem(
                 id: itemId,
                 barcode: barcode,
-                name: result.name,
-                brand: result.brand,
-                price: result.price,
-                quantity: 1,
+                name: finalName,
+                brand: finalBrand,
+                price: finalPrice,
+                quantity: finalQty,
                 source: result.source,
                 imageUrl: result.imageUrl,
               ),
@@ -198,31 +379,40 @@ class BillingController extends ChangeNotifier {
           }
           _lastSavedInvoice = null;
 
-          final needsPrice = result.price <= 0;
-          _queueLog[refreshedIdx] = _queueLog[refreshedIdx].copyWith(
+          final needsPrice = finalPrice <= 0;
+          final msg = needsPrice
+              ? 'Found "$finalName" (Qty $finalQty) — tap to enter MRP price.'
+              : wasDuplicate
+                  ? 'Same product — quantity updated to $finalQty (${formatMoney(finalPrice)} each).'
+                  : 'Added "$finalName" (${formatMoney(finalPrice)}).';
+
+          _queueLog[refreshedIdx] = currentEntry.copyWith(
             status: needsPrice ? LookupStatus.needsPrice : LookupStatus.found,
             source: result.source,
-            matchedName: result.name,
-            matchedBrand: result.brand,
-            matchedPrice: result.price,
+            matchedName: finalName,
+            matchedBrand: finalBrand,
+            matchedPrice: finalPrice,
+            quantity: finalQty,
+            pendingRepeat: 0,
+            isQuantityUpdate: wasDuplicate,
             itemId: itemId,
-            message: needsPrice
-                ? 'Found "${result.name}" — tap to enter MRP price.'
-                : 'Added "${result.name}" (${formatMoney(result.price)}).',
+            message: msg,
           );
         } else {
-          _queueLog[refreshedIdx] = _queueLog[refreshedIdx].copyWith(
+          _queueLog[refreshedIdx] = currentEntry.copyWith(
             status: LookupStatus.notFound,
             source: result.source,
+            pendingRepeat: 0,
             message: result.message,
           );
         }
-      } catch (e) {
+      } catch (_) {
         final refreshedIdx = _queueLog.indexWhere((e) => e.id == entryId);
         if (refreshedIdx != -1) {
           _queueLog[refreshedIdx] = _queueLog[refreshedIdx].copyWith(
             status: LookupStatus.error,
             source: 'Network',
+            pendingRepeat: 0,
             message: 'Lookup failed. Tap to enter item manually.',
           );
         }
@@ -247,9 +437,33 @@ class BillingController extends ChangeNotifier {
     if (idx != -1) {
       _items[idx] = item;
     } else {
+      // Prevent duplicate manual add of the same barcode.
+      final dupIdx = item.barcode.trim().isNotEmpty
+          ? _findItemIndexByBarcode(item.barcode)
+          : _findItemIndexByNameBrand(item.name, item.brand);
+      if (dupIdx != -1) {
+        final existing = _items[dupIdx];
+        final mergedQty = existing.quantity + item.quantity;
+        _items[dupIdx] = existing.copyWith(
+          name: item.name,
+          brand: item.brand,
+          price: item.price,
+          quantity: mergedQty,
+        );
+        _syncQueueForItem(_items[dupIdx], queueEntryId: queueEntryId);
+        _lastSavedInvoice = null;
+        notifyListeners();
+        return;
+      }
       _items.add(item);
     }
 
+    _syncQueueForItem(item, queueEntryId: queueEntryId);
+    _lastSavedInvoice = null;
+    notifyListeners();
+  }
+
+  void _syncQueueForItem(BillItem item, {String? queueEntryId}) {
     if (queueEntryId != null) {
       final qIdx = _queueLog.indexWhere((e) => e.id == queueEntryId);
       if (qIdx != -1) {
@@ -258,27 +472,33 @@ class BillingController extends ChangeNotifier {
           matchedName: item.name,
           matchedBrand: item.brand,
           matchedPrice: item.price,
+          quantity: item.quantity,
+          isQuantityUpdate: false,
           itemId: item.id,
           source: 'Manual',
-          message: 'Saved "${item.name}" (${formatMoney(item.price)}).',
+          message:
+              'Saved "${item.name}" • Qty ${item.quantity} (${formatMoney(item.price)}).',
         );
-      }
-    } else {
-      for (var i = 0; i < _queueLog.length; i++) {
-        if (_queueLog[i].itemId == item.id) {
-          _queueLog[i] = _queueLog[i].copyWith(
-            status: item.price > 0 ? LookupStatus.found : LookupStatus.needsPrice,
-            matchedName: item.name,
-            matchedBrand: item.brand,
-            matchedPrice: item.price,
-            message: 'Updated "${item.name}" (${formatMoney(item.price)}).',
-          );
-        }
+        return;
       }
     }
-
-    _lastSavedInvoice = null;
-    notifyListeners();
+    for (var i = 0; i < _queueLog.length; i++) {
+      if (_queueLog[i].itemId == item.id ||
+          (item.barcode.isNotEmpty &&
+              canonicalBarcode(_queueLog[i].barcode) ==
+                  canonicalBarcode(item.barcode))) {
+        _queueLog[i] = _queueLog[i].copyWith(
+          status: item.price > 0 ? LookupStatus.found : LookupStatus.needsPrice,
+          matchedName: item.name,
+          matchedBrand: item.brand,
+          matchedPrice: item.price,
+          quantity: item.quantity,
+          itemId: item.id,
+          message:
+              'Updated "${item.name}" • Qty ${item.quantity} (${formatMoney(item.price)}).',
+        );
+      }
+    }
   }
 
   BillItem? findItemById(String? itemId) {
@@ -292,11 +512,15 @@ class BillingController extends ChangeNotifier {
   void updateQuantity(String itemId, int delta) {
     final idx = _items.indexWhere((i) => i.id == itemId);
     if (idx == -1) return;
-    final nextQty = _items[idx].quantity + delta;
+    final current = _items[idx];
+    final nextQty = current.quantity + delta;
     if (nextQty <= 0) {
       _items.removeAt(idx);
+      _queueLog.removeWhere((q) => q.itemId == itemId);
     } else {
-      _items[idx] = _items[idx].copyWith(quantity: nextQty);
+      final updated = current.copyWith(quantity: nextQty);
+      _items[idx] = updated;
+      _syncQueueForItem(updated);
     }
     _lastSavedInvoice = null;
     notifyListeners();
@@ -304,6 +528,7 @@ class BillingController extends ChangeNotifier {
 
   void removeItem(String itemId) {
     _items.removeWhere((i) => i.id == itemId);
+    _queueLog.removeWhere((q) => q.itemId == itemId);
     _lastSavedInvoice = null;
     notifyListeners();
   }
@@ -411,7 +636,6 @@ class BillingController extends ChangeNotifier {
     _items.clear();
     _queueLog.clear();
     _pendingQueueIds.clear();
-    _lastScanAt.clear();
     _customerName = '';
     _customerEmail = '';
     _customerPhone = '';
