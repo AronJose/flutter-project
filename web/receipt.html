@@ -1,0 +1,870 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Digital Receipt • ScanBill AI</title>
+  <link rel="icon" type="image/png" href="favicon.png" />
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --primary: #0f766e;
+      --primary-soft: #d1e7e4;
+      --primary-text: #0b4f4a;
+      --verified-bg: #ecfdf5;
+      --verified-text: #047857;
+      --verified-icon: #059669;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .appbar {
+      background: var(--card);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 16px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+
+    .appbar-title {
+      font-size: 19px;
+      font-weight: 800;
+      letter-spacing: -0.2px;
+    }
+
+    .container {
+      flex: 1;
+      width: 100%;
+      max-width: 460px;
+      margin: 0 auto;
+      padding: 16px 16px 104px;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 22px 20px;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+    }
+
+    .verified-wrap {
+      text-align: center;
+      margin-bottom: 14px;
+    }
+
+    .verified-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--verified-bg);
+      color: var(--verified-text);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 5px 12px;
+      border-radius: 999px;
+    }
+
+    .shop-name {
+      text-align: center;
+      font-size: 21px;
+      font-weight: 900;
+      color: var(--text);
+      letter-spacing: -0.3px;
+    }
+
+    .shop-meta {
+      text-align: center;
+      font-size: 12.5px;
+      color: var(--muted);
+      margin-top: 3px;
+      line-height: 1.4;
+    }
+
+    .divider {
+      height: 1px;
+      background: var(--border);
+      margin: 18px 0;
+    }
+
+    .meta-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      font-size: 13px;
+      margin: 5px 0;
+    }
+
+    .meta-label {
+      color: var(--muted);
+    }
+
+    .meta-value {
+      font-weight: 600;
+      text-align: right;
+      word-break: break-word;
+    }
+
+    .table-head {
+      display: grid;
+      grid-template-columns: 5fr 2fr 3fr;
+      gap: 8px;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.3px;
+      color: var(--text);
+      margin-bottom: 10px;
+    }
+
+    .table-head .center { text-align: center; }
+    .table-head .right { text-align: right; }
+
+    .item-row {
+      display: grid;
+      grid-template-columns: 5fr 2fr 3fr;
+      gap: 8px;
+      align-items: start;
+      padding: 6px 0;
+    }
+
+    .item-name {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--text);
+      line-height: 1.3;
+    }
+
+    .item-brand {
+      font-size: 11.5px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .item-qty {
+      font-size: 12.5px;
+      color: var(--text);
+      text-align: center;
+      white-space: nowrap;
+    }
+
+    .item-amount {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--text);
+      text-align: right;
+      white-space: nowrap;
+    }
+
+    .grand-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 10px;
+      gap: 12px;
+    }
+
+    .grand-label {
+      font-size: 15.5px;
+      font-weight: 900;
+      letter-spacing: 0.2px;
+    }
+
+    .grand-value {
+      font-size: 22px;
+      font-weight: 900;
+      color: var(--primary);
+    }
+
+    .thanks {
+      text-align: center;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--muted);
+      margin-top: 20px;
+    }
+
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: 84px;
+      transform: translateX(-50%);
+      background: #0f172a;
+      color: #ffffff;
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 9px 14px;
+      border-radius: 999px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease;
+      z-index: 60;
+      white-space: nowrap;
+    }
+
+    .toast.show {
+      opacity: 1;
+    }
+
+    .error-box {
+      text-align: center;
+      padding: 32px 16px;
+      color: var(--muted);
+    }
+
+    .error-box h2 {
+      color: var(--text);
+      margin-bottom: 8px;
+      font-size: 18px;
+    }
+
+    .bottom-bar {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: var(--card);
+      box-shadow: 0 -3px 14px rgba(15, 23, 42, 0.08);
+      padding: 12px 16px calc(14px + env(safe-area-inset-bottom));
+      z-index: 20;
+    }
+
+    .bottom-inner {
+      max-width: 460px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+
+    .btn {
+      appearance: none;
+      border: none;
+      border-radius: 12px;
+      padding: 13px 10px;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      white-space: nowrap;
+      transition: transform 0.08s ease, opacity 0.15s ease;
+    }
+
+    .btn:active {
+      transform: scale(0.98);
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      color: #ffffff;
+    }
+
+    .btn-tonal {
+      background: var(--primary-soft);
+      color: var(--primary-text);
+    }
+
+    .btn-outline {
+      background: #ffffff;
+      color: var(--primary);
+      border: 1.5px solid #cbd5e1;
+    }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.45);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 50;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal {
+      background: #ffffff;
+      border-radius: 18px;
+      width: 100%;
+      max-width: 360px;
+      padding: 20px;
+      box-shadow: 0 20px 50px rgba(15, 23, 42, 0.25);
+    }
+
+    .modal h3 {
+      font-size: 17px;
+      font-weight: 800;
+      margin-bottom: 12px;
+    }
+
+    .modal input {
+      width: 100%;
+      padding: 12px 14px;
+      border-radius: 12px;
+      border: 1.5px solid #cbd5e1;
+      font-size: 14px;
+      margin-bottom: 14px;
+      outline: none;
+    }
+
+    .modal input:focus {
+      border-color: var(--primary);
+    }
+
+    .modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+
+    @media print {
+      body {
+        background: #ffffff;
+      }
+      .appbar, .bottom-bar, .modal-backdrop, .toast {
+        display: none !important;
+      }
+      .container {
+        padding: 0;
+        max-width: 320px;
+      }
+      .card {
+        border: none;
+        box-shadow: none;
+        padding: 12px 6px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="appbar">
+    <span class="appbar-title">Digital Receipt</span>
+  </header>
+
+  <main class="container">
+    <section class="card" id="receipt-card">
+      <div class="error-box">
+        <h2>Loading receipt...</h2>
+        <p>Preparing your digital bill.</p>
+      </div>
+    </section>
+  </main>
+
+  <div class="toast" id="toast"></div>
+
+  <footer class="bottom-bar" id="action-bar" style="display:none;">
+    <div class="bottom-inner">
+      <button class="btn btn-primary" id="btn-print" type="button">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M19 8H5c-1.66 0-3 1.34-3 3v6h4v4h12v-4h4v-6c0-1.66-1.34-3-3-3zm-3 11H8v-5h8v5zm3-7c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1zm-1-9H6v4h12V3z"/>
+        </svg>
+        Print
+      </button>
+      <button class="btn btn-tonal" id="btn-save" type="button">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M19 12v7H5v-7H3v7c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2v-7h-2zm-6 .67l2.59-2.58L17 11.5l-5 5-5-5 1.41-1.41L11 12.67V3h2v9.67z"/>
+        </svg>
+        Save
+      </button>
+      <button class="btn btn-outline" id="btn-email" type="button">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <rect x="2" y="4" width="20" height="16" rx="2"/>
+          <path d="m22 6-10 7L2 6"/>
+        </svg>
+        Email
+      </button>
+    </div>
+  </footer>
+
+  <div class="modal-backdrop" id="email-modal">
+    <div class="modal">
+      <h3>Send Receipt by Email</h3>
+      <input type="email" id="email-input" placeholder="customer@example.com" />
+      <div class="modal-actions">
+        <button class="btn btn-outline" id="email-cancel" type="button" style="padding:10px 14px;">Cancel</button>
+        <button class="btn btn-primary" id="email-send" type="button" style="padding:10px 16px;">Send Email</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const card = document.getElementById('receipt-card');
+      const actionBar = document.getElementById('action-bar');
+      const emailModal = document.getElementById('email-modal');
+      const emailInput = document.getElementById('email-input');
+      const toast = document.getElementById('toast');
+
+      function showToast(msg) {
+        toast.textContent = msg;
+        toast.classList.add('show');
+        setTimeout(() => toast.classList.remove('show'), 2200);
+      }
+
+      function escapeHtml(str) {
+        return String(str ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function decodeBase64Url(input) {
+        let base64 = input.replace(/-/g, '+').replace(/_/g, '/');
+        while (base64.length % 4) base64 += '=';
+        const binary = atob(base64);
+        const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+        return new TextDecoder().decode(bytes);
+      }
+
+      function formatDate(iso) {
+        const dt = new Date(iso);
+        if (isNaN(dt.getTime())) return String(iso || '');
+        const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        const dd = String(dt.getDate()).padStart(2, '0');
+        const mmm = months[dt.getMonth()];
+        const yyyy = dt.getFullYear();
+        let hours = dt.getHours();
+        const ampm = hours >= 12 ? 'PM' : 'AM';
+        hours = hours % 12 || 12;
+        const hh = String(hours).padStart(2, '0');
+        const min = String(dt.getMinutes()).padStart(2, '0');
+        return `${dd} ${mmm} ${yyyy}, ${hh}:${min} ${ampm}`;
+      }
+
+      function formatPlainText(inv) {
+        const cs = inv.cs || '₹';
+        const fmt = (v) => `${cs}${Number(v || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+        const lines = [];
+        lines.push((inv.sn || 'ScanBill Smart Store').toUpperCase());
+        if (inv.sa) lines.push(inv.sa);
+        if (inv.sp) lines.push(`Ph: ${inv.sp}`);
+        lines.push('--------------------------------');
+        lines.push(`Invoice: ${inv.inv || 'INV'}`);
+        lines.push(`Date: ${formatDate(inv.dt)}`);
+        if (inv.cn) lines.push(`Customer: ${inv.cn}`);
+        if (inv.cp) lines.push(`Phone: ${inv.cp}`);
+        if (inv.ce) lines.push(`Email: ${inv.ce}`);
+        lines.push('--------------------------------');
+        let subtotal = 0;
+        for (const item of inv.it || []) {
+          const p = Number(item.p || 0);
+          const q = Number(item.q || 1);
+          const lt = p * q;
+          subtotal += lt;
+          const br = item.br ? ` (${item.br})` : '';
+          lines.push(`${item.n || 'Item'}${br}`);
+          lines.push(`  ${q} x ${fmt(p)} = ${fmt(lt)}`);
+        }
+        const discount = Math.min(Math.max(Number(inv.ds || 0), 0), subtotal);
+        const taxable = Math.max(subtotal - discount, 0);
+        const taxRate = Number(inv.tx || 0);
+        const tax = taxable * (taxRate / 100);
+        const total = taxable + tax;
+        lines.push('--------------------------------');
+        lines.push(`Subtotal: ${fmt(subtotal)}`);
+        if (discount > 0) lines.push(`Discount: -${fmt(discount)}`);
+        if (taxRate > 0) lines.push(`GST (${taxRate.toFixed(0)}%): ${fmt(tax)}`);
+        lines.push(`TOTAL: ${fmt(total)}`);
+        lines.push('--------------------------------');
+        lines.push('Thank you for shopping with us!');
+        return lines.join('\n');
+      }
+
+      const params = new URLSearchParams(window.location.search);
+      const rawBill = params.get('bill') || '';
+
+      if (!rawBill) {
+        card.innerHTML = `
+          <div class="error-box">
+            <h2>No receipt found</h2>
+            <p>Please scan a valid ScanBill AI QR code to view your digital receipt.</p>
+          </div>`;
+        return;
+      }
+
+      let inv;
+      try {
+        inv = JSON.parse(decodeBase64Url(rawBill));
+      } catch (e) {
+        card.innerHTML = `
+          <div class="error-box">
+            <h2>Invalid receipt link</h2>
+            <p>This QR link could not be decoded. Please ask the store to regenerate the QR code.</p>
+          </div>`;
+        return;
+      }
+
+      const cs = inv.cs || '₹';
+      const fmt = (v) => `${cs}${Number(v || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      const items = Array.isArray(inv.it) ? inv.it : [];
+      let subtotal = 0;
+
+      const itemsHtml = items.map((item) => {
+        const price = Number(item.p || 0);
+        const qty = Number(item.q || 1);
+        const lineTotal = price * qty;
+        subtotal += lineTotal;
+        const priceDisp = Number.isInteger(price) ? price.toFixed(0) : price.toFixed(2);
+        return `
+          <div class="item-row">
+            <div>
+              <div class="item-name">${escapeHtml(item.n || 'Item')}</div>
+              ${item.br ? `<div class="item-brand">${escapeHtml(item.br)}</div>` : ''}
+            </div>
+            <div class="item-qty">${qty} &times; ${escapeHtml(priceDisp)}</div>
+            <div class="item-amount">${escapeHtml(fmt(lineTotal))}</div>
+          </div>`;
+      }).join('');
+
+      const discount = Math.min(Math.max(Number(inv.ds || 0), 0), subtotal);
+      const taxable = Math.max(subtotal - discount, 0);
+      const taxRate = Number(inv.tx || 0);
+      const tax = taxable * (taxRate / 100);
+      const grandTotal = taxable + tax;
+
+      document.title = `Receipt ${inv.inv || ''} • ${inv.sn || 'ScanBill AI'}`;
+
+      card.innerHTML = `
+        <div class="verified-wrap">
+          <span class="verified-pill">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="var(--verified-icon)" aria-hidden="true">
+              <path d="M12 2l2.4 2.1 3.1-.3.8 3 2.7 1.6-1 3 1 3-2.7 1.6-.8 3-3.1-.3L12 22l-2.4-2.1-3.1.3-.8-3L3 15.6l1-3-1-3 2.7-1.6.8-3 3.1.3L12 2zm-1.1 13.6l5.3-5.3-1.4-1.4-3.9 3.9-1.9-1.9-1.4 1.4 3.3 3.3z"/>
+            </svg>
+            Verified E-Receipt
+          </span>
+        </div>
+        <h1 class="shop-name">${escapeHtml(inv.sn || 'ScanBill Smart Store')}</h1>
+        ${inv.sa ? `<p class="shop-meta">${escapeHtml(inv.sa)}</p>` : ''}
+        ${inv.sp ? `<p class="shop-meta">Ph: ${escapeHtml(inv.sp)}</p>` : ''}
+        <div class="divider"></div>
+        <div class="meta-row">
+          <span class="meta-label">Invoice #</span>
+          <span class="meta-value">${escapeHtml(inv.inv || 'INV-0001')}</span>
+        </div>
+        <div class="meta-row">
+          <span class="meta-label">Date</span>
+          <span class="meta-value">${escapeHtml(formatDate(inv.dt))}</span>
+        </div>
+        ${inv.cn ? `<div class="meta-row"><span class="meta-label">Customer</span><span class="meta-value">${escapeHtml(inv.cn)}</span></div>` : ''}
+        ${inv.cp ? `<div class="meta-row"><span class="meta-label">Phone</span><span class="meta-value">${escapeHtml(inv.cp)}</span></div>` : ''}
+        ${inv.ce ? `<div class="meta-row"><span class="meta-label">Email</span><span class="meta-value">${escapeHtml(inv.ce)}</span></div>` : ''}
+        <div class="divider"></div>
+        <div class="table-head">
+          <div>ITEM</div>
+          <div class="center">QTY</div>
+          <div class="right">AMOUNT</div>
+        </div>
+        ${itemsHtml}
+        <div class="divider"></div>
+        <div class="meta-row">
+          <span class="meta-label">Subtotal</span>
+          <span class="meta-value">${escapeHtml(fmt(subtotal))}</span>
+        </div>
+        ${discount > 0 ? `<div class="meta-row"><span class="meta-label">Discount</span><span class="meta-value">-${escapeHtml(fmt(discount))}</span></div>` : ''}
+        ${taxRate > 0 ? `<div class="meta-row"><span class="meta-label">GST (${escapeHtml(taxRate.toFixed(0))}%)</span><span class="meta-value">${escapeHtml(fmt(tax))}</span></div>` : ''}
+        <div class="grand-row">
+          <span class="grand-label">GRAND TOTAL</span>
+          <span class="grand-value">${escapeHtml(fmt(grandTotal))}</span>
+        </div>
+        <p class="thanks">Thank you for shopping with us!</p>
+      `;
+
+      actionBar.style.display = 'block';
+
+      function wrapText(ctx, text, maxWidth) {
+        const words = String(text || '').split(/\s+/);
+        const lines = [];
+        let line = '';
+        for (const word of words) {
+          const test = line ? `${line} ${word}` : word;
+          if (ctx.measureText(test).width > maxWidth && line) {
+            lines.push(line);
+            line = word;
+          } else {
+            line = test;
+          }
+        }
+        if (line) lines.push(line);
+        return lines.length ? lines : [''];
+      }
+
+      function downloadReceiptPng() {
+        const dpr = 2;
+        const W = 420;
+        const pad = 28;
+        const innerW = W - pad * 2;
+        const tempCanvas = document.createElement('canvas');
+        const tctx = tempCanvas.getContext('2d');
+        tctx.font = '700 14px -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif';
+
+        // Measure dynamic height
+        let h = 170;
+        const metaLines = [];
+        metaLines.push(['Invoice #', String(inv.inv || 'INV-0001')]);
+        metaLines.push(['Date', formatDate(inv.dt)]);
+        if (inv.cn) metaLines.push(['Customer', String(inv.cn)]);
+        if (inv.cp) metaLines.push(['Phone', String(inv.cp)]);
+        if (inv.ce) metaLines.push(['Email', String(inv.ce)]);
+        h += metaLines.length * 24 + 44;
+
+        const measuredItems = items.map((item) => {
+          const nameLines = wrapText(tctx, item.n || 'Item', innerW * 0.50);
+          const height = nameLines.length * 18 + (item.br ? 16 : 0) + 10;
+          h += height;
+          return { item, nameLines, height };
+        });
+
+        h += 50; // subtotal + divider
+        if (discount > 0) h += 22;
+        if (taxRate > 0) h += 22;
+        h += 95; // grand total + thanks + margin
+
+        const canvas = document.createElement('canvas');
+        canvas.width = W * dpr;
+        canvas.height = h * dpr;
+        const ctx = canvas.getContext('2d');
+        ctx.scale(dpr, dpr);
+
+        // Background
+        ctx.fillStyle = '#f1f5f9';
+        ctx.fillRect(0, 0, W, h);
+
+        // White rounded card
+        const cardX = 14, cardY = 14, cardW = W - 28, cardH = h - 28, r = 18;
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = '#e2e8f0';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(cardX, cardY, cardW, cardH, r);
+        ctx.fill();
+        ctx.stroke();
+
+        let y = 44;
+
+        // Verified pill
+        ctx.fillStyle = '#ecfdf5';
+        ctx.beginPath();
+        ctx.roundRect(W / 2 - 74, y - 16, 148, 26, 13);
+        ctx.fill();
+        ctx.fillStyle = '#047857';
+        ctx.font = '700 12px -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('✓  Verified E-Receipt', W / 2, y + 1);
+        y += 38;
+
+        // Shop header
+        ctx.fillStyle = '#0f172a';
+        ctx.font = '900 20px -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif';
+        ctx.fillText(String(inv.sn || 'ScanBill Smart Store'), W / 2, y);
+        y += 20;
+        ctx.fillStyle = '#64748b';
+        ctx.font = '400 12px -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif';
+        if (inv.sa) {
+          ctx.fillText(String(inv.sa), W / 2, y);
+          y += 16;
+        }
+        if (inv.sp) {
+          ctx.fillText(`Ph: ${inv.sp}`, W / 2, y);
+          y += 16;
+        }
+
+        function drawDivider() {
+          y += 10;
+          ctx.strokeStyle = '#e2e8f0';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(pad, y);
+          ctx.lineTo(W - pad, y);
+          ctx.stroke();
+          y += 20;
+        }
+
+        drawDivider();
+
+        // Meta rows
+        for (const [label, val] of metaLines) {
+          ctx.textAlign = 'left';
+          ctx.fillStyle = '#64748b';
+          ctx.font = '400 13px -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif';
+          ctx.fillText(label, pad, y);
+          ctx.textAlign = 'right';
+          ctx.fillStyle = '#0f172a';
+          ctx.font = '600 13px -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif';
+          ctx.fillText(val, W - pad, y);
+          y += 22;
+        }
+
+        drawDivider();
+
+        // Table headers
+        ctx.font = '800 11px -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif';
+        ctx.fillStyle = '#0f172a';
+        ctx.textAlign = 'left';
+        ctx.fillText('ITEM', pad, y);
+        ctx.textAlign = 'center';
+        ctx.fillText('QTY', pad + innerW * 0.62, y);
+        ctx.textAlign = 'right';
+        ctx.fillText('AMOUNT', W - pad, y);
+        y += 20;
+
+        // Items
+        for (const { item, nameLines } of measuredItems) {
+          const price = Number(item.p || 0);
+          const qty = Number(item.q || 1);
+          const lineTotal = price * qty;
+          const priceDisp = Number.isInteger(price) ? price.toFixed(0) : price.toFixed(2);
+          const rowStart = y;
+
+          ctx.textAlign = 'left';
+          ctx.fillStyle = '#0f172a';
+          ctx.font = '700 13.5px -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif';
+          for (const nl of nameLines) {
+            ctx.fillText(nl, pad, y);
+            y += 17;
+          }
+          if (item.br) {
+            ctx.fillStyle = '#64748b';
+            ctx.font = '400 11.5px -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif';
+            ctx.fillText(String(item.br), pad, y);
+            y += 15;
+          }
+
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#0f172a';
+          ctx.font = '400 12.5px -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif';
+          ctx.fillText(`${qty} × ${priceDisp}`, pad + innerW * 0.62, rowStart);
+
+          ctx.textAlign = 'right';
+          ctx.font = '700 13.5px -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif';
+          ctx.fillText(fmt(lineTotal), W - pad, rowStart);
+          y += 10;
+        }
+
+        drawDivider();
+
+        // Totals
+        const drawSummary = (label, value) => {
+          ctx.textAlign = 'left';
+          ctx.fillStyle = '#64748b';
+          ctx.font = '400 13px -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif';
+          ctx.fillText(label, pad, y);
+          ctx.textAlign = 'right';
+          ctx.fillStyle = '#0f172a';
+          ctx.font = '600 13px -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif';
+          ctx.fillText(value, W - pad, y);
+          y += 21;
+        };
+
+        drawSummary('Subtotal', fmt(subtotal));
+        if (discount > 0) drawSummary('Discount', `-${fmt(discount)}`);
+        if (taxRate > 0) drawSummary(`GST (${taxRate.toFixed(0)}%)`, fmt(tax));
+
+        y += 8;
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#0f172a';
+        ctx.font = '900 15.5px -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif';
+        ctx.fillText('GRAND TOTAL', pad, y);
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#0f766e';
+        ctx.font = '900 22px -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif';
+        ctx.fillText(fmt(grandTotal), W - pad, y);
+
+        y += 32;
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#64748b';
+        ctx.font = '600 12.5px -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif';
+        ctx.fillText('Thank you for shopping with us!', W / 2, y);
+
+        const safeInv = String(inv.inv || 'receipt').replace(/[^A-Za-z0-9_-]/g, '_');
+        canvas.toBlob((blob) => {
+          if (!blob) {
+            window.print();
+            return;
+          }
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `${safeInv}.png`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1500);
+          showToast(`Saved ${safeInv}.png`);
+        }, 'image/png');
+      }
+
+      function openMail(address) {
+        const subject = `Receipt ${inv.inv || ''} - ${inv.sn || 'ScanBill AI'}`;
+        const body = formatPlainText(inv);
+        window.location.href = `mailto:${encodeURIComponent(address || '')}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+      }
+
+      document.getElementById('btn-print').addEventListener('click', () => {
+        window.print();
+      });
+
+      document.getElementById('btn-save').addEventListener('click', () => {
+        try {
+          downloadReceiptPng();
+        } catch (_) {
+          window.print();
+        }
+      });
+
+      document.getElementById('btn-email').addEventListener('click', () => {
+        if (inv.ce && String(inv.ce).trim()) {
+          openMail(String(inv.ce).trim());
+        } else {
+          emailInput.value = '';
+          emailModal.classList.add('open');
+          setTimeout(() => emailInput.focus(), 50);
+        }
+      });
+
+      document.getElementById('email-cancel').addEventListener('click', () => {
+        emailModal.classList.remove('open');
+      });
+
+      document.getElementById('email-send').addEventListener('click', () => {
+        const addr = emailInput.value.trim();
+        emailModal.classList.remove('open');
+        openMail(addr);
+      });
+
+      emailModal.addEventListener('click', (e) => {
+        if (e.target === emailModal) emailModal.classList.remove('open');
+      });
+    })();
+  </script>
+</body>
+</html>
