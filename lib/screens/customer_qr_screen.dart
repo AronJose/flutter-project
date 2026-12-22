@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
@@ -178,6 +179,25 @@ class _CustomerQrScreenState extends State<CustomerQrScreen> {
                       onSelectionChanged: (selection) =>
                           setState(() => _mode = selection.first),
                     ),
+                    if (_mode == _QrMode.link) ...[
+                      const SizedBox(height: 8),
+                      TextButton.icon(
+                        onPressed: () async {
+                          await Clipboard.setData(
+                            ClipboardData(text: _qrPayload),
+                          );
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Receipt link copied!'),
+                              behavior: SnackBarBehavior.floating,
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.copy_rounded, size: 16),
+                        label: const Text('Copy Receipt Link'),
+                      ),
+                    ],
                   ] else ...[
                     const SizedBox(height: 12),
                     Container(
@@ -196,7 +216,7 @@ class _CustomerQrScreenState extends State<CustomerQrScreen> {
                           SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              'Tip: Add a hosted Receipt Viewer URL in Settings to turn this QR into a one-tap web receipt link with Print, Save & Email.',
+                              'To open the Digital Receipt page (Print / Save / Email) when scanned by any phone camera, host web/receipt.html and enter its URL in Settings → Receipt Base URL.',
                               style: TextStyle(
                                 fontSize: 11.5,
                                 color: Color(0xFF3730A3),

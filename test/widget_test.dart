@@ -146,6 +146,11 @@ void main() {
     expect(decoded.customerEmail, 'aron@example.com');
     expect(decoded.items.length, 2);
     expect(decoded.grandTotal, closeTo(129.8, 0.001));
+
+    final url1 = invoice.toQrReceiptUrl('https://example.com/app/');
+    expect(url1.startsWith('https://example.com/app/receipt.html?bill='), isTrue);
+    final url2 = invoice.toQrReceiptUrl('https://example.com/receipt.html');
+    expect(url2.startsWith('https://example.com/receipt.html?bill='), isTrue);
   });
 
   test('Duplicate scans update ONLY quantity and save most-selling suggestions',

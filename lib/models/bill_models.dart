@@ -432,7 +432,9 @@ class Invoice {
   String toQrReceiptUrl(String baseUrl) {
     final cleanBase = baseUrl.trim().replaceAll(RegExp(r'/*$'), '');
     final payload = encodeForQrUrl();
-    return '$cleanBase/?bill=$payload';
+    final endpoint =
+        cleanBase.endsWith('.html') ? cleanBase : '$cleanBase/receipt.html';
+    return '$endpoint?bill=$payload';
   }
 
   /// Plain-text formatted receipt for offline QR scanning, email, and sharing.
