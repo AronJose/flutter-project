@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../models/bill_models.dart';
+import '../services/product_lookup_service.dart';
 
 Future<BillItem?> showItemEditorSheet(
   BuildContext context, {
@@ -201,7 +202,22 @@ class _ItemEditorFormState extends State<_ItemEditorForm> {
                   prefixIcon: Icon(Icons.qr_code_scanner),
                 ),
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 14),
+              OutlinedButton.icon(
+                onPressed: () {
+                  ProductLookupService.openGooglePriceSearch(
+                    barcode: _barcodeCtrl.text.trim(),
+                    name: _nameCtrl.text.trim(),
+                    brand: _brandCtrl.text.trim(),
+                  );
+                },
+                icon: const Icon(Icons.travel_explore_rounded, size: 18),
+                label: const Text('Search Price on Google'),
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                ),
+              ),
+              const SizedBox(height: 10),
               FilledButton.icon(
                 onPressed: _save,
                 icon: const Icon(Icons.check_rounded),

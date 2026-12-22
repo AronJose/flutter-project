@@ -39,6 +39,7 @@ class BillingController extends ChangeNotifier {
 
   ShopSettings _settings = const ShopSettings();
   final List<Invoice> _savedInvoices = [];
+  final List<CatalogProduct> _catalog = [];
   final List<BillItem> _items = [];
   final List<QueueEntry> _queueLog = [];
   final Queue<String> _pendingQueueIds = Queue<String>();
@@ -62,10 +63,12 @@ class BillingController extends ChangeNotifier {
 
   ShopSettings get settings => _settings;
   List<Invoice> get savedInvoices => List.unmodifiable(_savedInvoices);
+  List<CatalogProduct> get catalog => List.unmodifiable(_catalog);
   List<BillItem> get items => List.unmodifiable(_items);
   List<QueueEntry> get queueLog => List.unmodifiable(_queueLog);
   bool get isProcessingQueue => _isProcessingQueue;
   bool get initialized => _initialized;
+  bool get hasRealSalesHistory => _catalog.isNotEmpty;
 
   int get pendingCount => _queueLog
       .where((e) =>
@@ -107,6 +110,50 @@ class BillingController extends ChangeNotifier {
       return stripped.isEmpty ? trimmed : stripped;
     }
     return trimmed;
+  }
+
+  /// Dynamic suggestions driven by most-selling products in this app's history
+  /// (plus live query filtering by name, brand, or barcode).
+  List<CatalogProduct> suggestedProducts({String query = '', int limit = 8}) {
+    final pool = _catalog.isNotEmpty
+        ? _catalog
+        : ProductLookupService.demoCatalog
+            .map(
+              (d) => CatalogProduct(
+                barcode: d.barcode,
+                name: d.name,
+                brand: d.brand,
+                price: d.price,
+                soldCount: 0,
+                lastUsedAt: DateTime.fromMillisecondsSinceEpoch(0),
+                source: 'Popular',
+              ),
+            )
+            .toList();
+
+    final q = query.trim().toLowerCase();
+    final filtered = q.isEmpty
+        ? pool
+        : pool.where((p) {
+            return p.name.toLowerCase().contains(q) ||
+                p.brand.toLowerCase().contains(q) ||
+                p.barcode.toLowerCase().contains(q);
+          }).toList();
+
+    filtered.sort((a, b) {
+      final bySold = b.soldCount.compareTo(a.soldCount);
+      if (bySold != 0) return bySold;
+      return b.lastUsedAt.compareTo(a.lastUsedAt);
+    });
+    return filtered.take(limit).toList();
+  }
+
+  CatalogProduct? findCatalogProductByBarcode(String barcode) {
+    final key = canonicalBarcode(barcode);
+    for (final p in _catalog) {
+      if (canonicalBarcode(p.barcode) == key) return p;
+    }
+    return null;
   }
 
   int _findItemIndexByBarcode(String barcode) {
@@ -151,15 +198,70 @@ class BillingController extends ChangeNotifier {
     _savedInvoices
       ..clear()
       ..addAll(loaded);
+    final loadedCatalog = await _storageService.loadCatalog();
+    _catalog
+      ..clear()
+      ..addAll(loadedCatalog);
     _initialized = true;
     notifyListeners();
   }
 
+  Future<void> _upsertCatalog({
+    required String barcode,
+    required String name,
+    required String brand,
+    required double price,
+    required String source,
+    int soldDelta = 0,
+  }) async {
+    final cleanBarcode = barcode.trim();
+    final cleanName = ProductLookupService.cleanProductName(name);
+    if (cleanName.isEmpty) return;
+
+    final now = DateTime.now();
+    final idx = cleanBarcode.isNotEmpty
+        ? _catalog.indexWhere(
+            (p) => canonicalBarcode(p.barcode) == canonicalBarcode(cleanBarcode),
+          )
+        : _catalog.indexWhere(
+            (p) =>
+                p.name.toLowerCase() == cleanName.toLowerCase() &&
+                p.brand.toLowerCase() == brand.trim().toLowerCase(),
+          );
+
+    if (idx != -1) {
+      final current = _catalog[idx];
+      _catalog[idx] = current.copyWith(
+        name: cleanName,
+        brand: brand.trim().isNotEmpty ? brand.trim() : current.brand,
+        price: price > 0 ? price : current.price,
+        soldCount: current.soldCount + soldDelta,
+        lastUsedAt: now,
+        source: source,
+      );
+    } else {
+      _catalog.add(
+        CatalogProduct(
+          barcode: cleanBarcode,
+          name: cleanName,
+          brand: brand.trim(),
+          price: price,
+          soldCount: soldDelta > 0 ? soldDelta : 1,
+          lastUsedAt: now,
+          source: source,
+        ),
+      );
+    }
+
+    _catalog.sort((a, b) {
+      final bySold = b.soldCount.compareTo(a.soldCount);
+      if (bySold != 0) return bySold;
+      return b.lastUsedAt.compareTo(a.lastUsedAt);
+    });
+    await _storageService.saveCatalog(_catalog);
+  }
+
   /// Adds a scanned barcode into the AI Bot lookup queue without duplicating rows.
-  /// - If the product is already in the bill, ONLY its quantity increments and the
-  ///   existing queue row is updated in place (no duplicate item or queue row).
-  /// - If the barcode is already queued/searching, no second lookup is created;
-  ///   [incrementIfPending] lets explicit taps add +1 to the final quantity.
   EnqueueResult enqueueBarcode(
     String rawBarcode, {
     bool incrementIfPending = true,
@@ -196,7 +298,7 @@ class BillingController extends ChangeNotifier {
                 isQuantityUpdate: true,
                 createdAt: now,
                 itemId: existing.id,
-                message: 'Same product — quantity updated to $newQty',
+                message: 'Quantity updated to $newQty',
               )
           : QueueEntry(
               id: _nextId('q'),
@@ -212,7 +314,7 @@ class BillingController extends ChangeNotifier {
               isQuantityUpdate: true,
               createdAt: now,
               itemId: existing.id,
-              message: 'Same product — quantity updated to $newQty',
+              message: 'Quantity updated to $newQty',
             );
 
       _queueLog.insert(0, updatedEntry);
@@ -223,7 +325,7 @@ class BillingController extends ChangeNotifier {
         barcode: barcode,
         entryId: updatedEntry.id,
         quantity: newQty,
-        message: '${existing.name} • Qty updated to $newQty',
+        message: '${existing.name} • Qty $newQty',
       );
     }
 
@@ -240,7 +342,7 @@ class BillingController extends ChangeNotifier {
           _queueLog[existingQueueIdx] = current.copyWith(
             pendingRepeat: nextRepeat,
             quantity: plannedQty,
-            message: 'Already searching — will add Qty $plannedQty when found',
+            message: 'Already searching — will add Qty $plannedQty',
           );
           notifyListeners();
         }
@@ -256,7 +358,7 @@ class BillingController extends ChangeNotifier {
       // Previously not found / error -> retry using the SAME row.
       final retried = _queueLog.removeAt(existingQueueIdx).copyWith(
             status: LookupStatus.queued,
-            message: 'Retrying AI product lookup...',
+            message: 'Retrying lookup...',
             isQuantityUpdate: false,
             createdAt: now,
           );
@@ -281,7 +383,7 @@ class BillingController extends ChangeNotifier {
         id: entryId,
         barcode: barcode,
         status: LookupStatus.queued,
-        message: 'Queued for AI product lookup...',
+        message: 'Queued for lookup...',
         quantity: 1,
         pendingRepeat: 0,
         isQuantityUpdate: false,
@@ -314,15 +416,17 @@ class BillingController extends ChangeNotifier {
       _queueLog[idx] = _queueLog[idx].copyWith(
         status: LookupStatus.searching,
         message: _settings.hasGoogleSearchConfig
-            ? 'AI Bot searching Google & barcode databases...'
-            : 'AI Bot searching barcode databases for name, brand & price...',
+            ? 'Searching Google & price databases...'
+            : 'Searching exact name & INR price...',
       );
       notifyListeners();
 
       try {
+        final cached = findCatalogProductByBarcode(barcode);
         final result = await _lookupService.lookupBarcode(
           barcode,
           settings: _settings,
+          cachedProduct: cached,
         );
 
         final refreshedIdx = _queueLog.indexWhere((e) => e.id == entryId);
@@ -331,7 +435,6 @@ class BillingController extends ChangeNotifier {
         final addQty = 1 + currentEntry.pendingRepeat;
 
         if (result.found) {
-          // Deduplicate by canonical barcode OR exact same product name + brand.
           var existingCartIdx = _findItemIndexByBarcode(barcode);
           if (existingCartIdx == -1) {
             existingCartIdx =
@@ -379,12 +482,24 @@ class BillingController extends ChangeNotifier {
           }
           _lastSavedInvoice = null;
 
+          // Remember found product in local catalog (without inflating soldCount until billed).
+          unawaited(
+            _upsertCatalog(
+              barcode: barcode,
+              name: finalName,
+              brand: finalBrand,
+              price: finalPrice,
+              source: result.source,
+              soldDelta: 0,
+            ),
+          );
+
           final needsPrice = finalPrice <= 0;
           final msg = needsPrice
-              ? 'Found "$finalName" (Qty $finalQty) — tap to enter MRP price.'
+              ? 'Tap Edit or Google Price to set MRP'
               : wasDuplicate
-                  ? 'Same product — quantity updated to $finalQty (${formatMoney(finalPrice)} each).'
-                  : 'Added "$finalName" (${formatMoney(finalPrice)}).';
+                  ? 'Same product — Qty $finalQty'
+                  : result.source;
 
           _queueLog[refreshedIdx] = currentEntry.copyWith(
             status: needsPrice ? LookupStatus.needsPrice : LookupStatus.found,
@@ -413,7 +528,7 @@ class BillingController extends ChangeNotifier {
             status: LookupStatus.error,
             source: 'Network',
             pendingRepeat: 0,
-            message: 'Lookup failed. Tap to enter item manually.',
+            message: 'Lookup failed — tap Edit or Google Price.',
           );
         }
       }
@@ -433,32 +548,47 @@ class BillingController extends ChangeNotifier {
   }
 
   void addOrUpdateItem(BillItem item, {String? queueEntryId}) {
-    final idx = _items.indexWhere((i) => i.id == item.id);
+    final cleanItem = item.copyWith(
+      name: ProductLookupService.cleanProductName(item.name),
+      brand: ProductLookupService.cleanBrandName(item.brand),
+    );
+
+    final idx = _items.indexWhere((i) => i.id == cleanItem.id);
     if (idx != -1) {
-      _items[idx] = item;
+      _items[idx] = cleanItem;
+      _syncQueueForItem(cleanItem, queueEntryId: queueEntryId);
     } else {
-      // Prevent duplicate manual add of the same barcode.
-      final dupIdx = item.barcode.trim().isNotEmpty
-          ? _findItemIndexByBarcode(item.barcode)
-          : _findItemIndexByNameBrand(item.name, item.brand);
+      final dupIdx = cleanItem.barcode.trim().isNotEmpty
+          ? _findItemIndexByBarcode(cleanItem.barcode)
+          : _findItemIndexByNameBrand(cleanItem.name, cleanItem.brand);
       if (dupIdx != -1) {
         final existing = _items[dupIdx];
-        final mergedQty = existing.quantity + item.quantity;
-        _items[dupIdx] = existing.copyWith(
-          name: item.name,
-          brand: item.brand,
-          price: item.price,
-          quantity: mergedQty,
+        final merged = existing.copyWith(
+          name: cleanItem.name,
+          brand: cleanItem.brand,
+          price: cleanItem.price,
+          quantity: existing.quantity + cleanItem.quantity,
         );
-        _syncQueueForItem(_items[dupIdx], queueEntryId: queueEntryId);
-        _lastSavedInvoice = null;
-        notifyListeners();
-        return;
+        _items[dupIdx] = merged;
+        _syncQueueForItem(merged, queueEntryId: queueEntryId);
+      } else {
+        _items.add(cleanItem);
+        _syncQueueForItem(cleanItem, queueEntryId: queueEntryId);
       }
-      _items.add(item);
     }
 
-    _syncQueueForItem(item, queueEntryId: queueEntryId);
+    // Save edited exact name, brand, and price into local store catalog.
+    unawaited(
+      _upsertCatalog(
+        barcode: cleanItem.barcode,
+        name: cleanItem.name,
+        brand: cleanItem.brand,
+        price: cleanItem.price,
+        source: 'Store Price',
+        soldDelta: 0,
+      ),
+    );
+
     _lastSavedInvoice = null;
     notifyListeners();
   }
@@ -475,9 +605,8 @@ class BillingController extends ChangeNotifier {
           quantity: item.quantity,
           isQuantityUpdate: false,
           itemId: item.id,
-          source: 'Manual',
-          message:
-              'Saved "${item.name}" • Qty ${item.quantity} (${formatMoney(item.price)}).',
+          source: 'Edited',
+          message: 'Saved • Qty ${item.quantity}',
         );
         return;
       }
@@ -494,8 +623,7 @@ class BillingController extends ChangeNotifier {
           matchedPrice: item.price,
           quantity: item.quantity,
           itemId: item.id,
-          message:
-              'Updated "${item.name}" • Qty ${item.quantity} (${formatMoney(item.price)}).',
+          message: 'Qty ${item.quantity} • ${formatMoney(item.price)}',
         );
       }
     }
@@ -598,6 +726,7 @@ class BillingController extends ChangeNotifier {
       items: List.from(_items),
     );
 
+    final isNewSave = existing == null;
     final idx = _savedInvoices.indexWhere((e) => e.id == invoice.id);
     if (idx != -1) {
       _savedInvoices[idx] = invoice;
@@ -606,6 +735,21 @@ class BillingController extends ChangeNotifier {
     }
     _lastSavedInvoice = invoice;
     await _storageService.saveInvoices(_savedInvoices);
+
+    // Record sold quantities into catalog so Most-Selling suggestions update automatically.
+    if (isNewSave) {
+      for (final item in invoice.items) {
+        await _upsertCatalog(
+          barcode: item.barcode,
+          name: item.name,
+          brand: item.brand,
+          price: item.price,
+          source: item.source,
+          soldDelta: item.quantity,
+        );
+      }
+    }
+
     notifyListeners();
     return invoice;
   }

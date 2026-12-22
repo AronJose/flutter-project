@@ -7,6 +7,7 @@ import '../models/bill_models.dart';
 class StorageService {
   static const String _settingsKey = 'scanbill_settings_v1';
   static const String _invoicesKey = 'scanbill_invoices_v1';
+  static const String _catalogKey = 'scanbill_catalog_v1';
 
   Future<ShopSettings> loadSettings() async {
     final prefs = await SharedPreferences.getInstance();
@@ -47,5 +48,32 @@ class StorageService {
     final prefs = await SharedPreferences.getInstance();
     final payload = invoices.map((e) => e.toJson()).toList();
     await prefs.setString(_invoicesKey, jsonEncode(payload));
+  }
+
+  Future<List<CatalogProduct>> loadCatalog() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_catalogKey);
+    if (raw == null || raw.isEmpty) return [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is List) {
+        return decoded
+            .whereType<Map>()
+            .map((e) => CatalogProduct.fromJson(Map<String, dynamic>.from(e)))
+            .toList()
+          ..sort((a, b) {
+            final bySold = b.soldCount.compareTo(a.soldCount);
+            if (bySold != 0) return bySold;
+            return b.lastUsedAt.compareTo(a.lastUsedAt);
+          });
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  Future<void> saveCatalog(List<CatalogProduct> products) async {
+    final prefs = await SharedPreferences.getInstance();
+    final payload = products.map((e) => e.toJson()).toList();
+    await prefs.setString(_catalogKey, jsonEncode(payload));
   }
 }

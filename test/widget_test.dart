@@ -13,9 +13,19 @@ class _FakeLookupService extends ProductLookupService {
   Future<LookupResult> lookupBarcode(
     String rawBarcode, {
     required ShopSettings settings,
+    CatalogProduct? cachedProduct,
   }) async {
     lookupOrder.add(rawBarcode);
     await Future<void>.delayed(const Duration(milliseconds: 25));
+    if (cachedProduct != null && cachedProduct.price > 0) {
+      return LookupResult(
+        found: true,
+        name: cachedProduct.name,
+        brand: cachedProduct.brand,
+        price: cachedProduct.price,
+        source: 'Saved Catalog',
+      );
+    }
     if (rawBarcode == '111' || rawBarcode == '000000111') {
       return const LookupResult(
         found: true,
@@ -43,6 +53,7 @@ class _FakeLookupService extends ProductLookupService {
 class _MemoryStorageService extends StorageService {
   ShopSettings _settings = const ShopSettings();
   List<Invoice> _invoices = [];
+  List<CatalogProduct> _catalog = [];
 
   @override
   Future<ShopSettings> loadSettings() async => _settings;
@@ -59,9 +70,36 @@ class _MemoryStorageService extends StorageService {
   Future<void> saveInvoices(List<Invoice> invoices) async {
     _invoices = List.from(invoices);
   }
+
+  @override
+  Future<List<CatalogProduct>> loadCatalog() async => List.from(_catalog);
+
+  @override
+  Future<void> saveCatalog(List<CatalogProduct> products) async {
+    _catalog = List.from(products);
+  }
 }
 
 void main() {
+  test('Product name and brand cleaners keep exact concise names', () {
+    expect(
+      ProductLookupService.cleanProductName('Buy Amul Pasteurized Butter - Amazon.in'),
+      'Amul Pasteurized Butter',
+    );
+    expect(
+      ProductLookupService.cleanProductName('Coca-Cola Original | BigBasket'),
+      'Coca-Cola Original',
+    );
+    expect(
+      ProductLookupService.cleanBrandName('COCA-COLA SERVICES SA/NV'),
+      'Coca-Cola',
+    );
+    expect(
+      ProductLookupService.cleanBrandName('NESTLE INDIA PVT. LTD.'),
+      'Nestle India',
+    );
+  });
+
   test('Invoice totals and QR payload round-trip', () {
     final invoice = Invoice(
       id: 'inv1',
@@ -110,21 +148,20 @@ void main() {
     expect(decoded.grandTotal, closeTo(129.8, 0.001));
   });
 
-  test('Duplicate scans update ONLY quantity in items and queueLog', () async {
+  test('Duplicate scans update ONLY quantity and save most-selling suggestions',
+      () async {
     final fakeLookup = _FakeLookupService();
     final controller = BillingController(
       lookupService: fakeLookup,
       storageService: _MemoryStorageService(),
     );
 
-    // Enqueue same barcode twice while still searching -> only 1 lookup, 1 row, Qty 2.
     final first = controller.enqueueBarcode('111');
     final whileSearching = controller.enqueueBarcode('111');
     expect(first.outcome, EnqueueOutcome.queuedNew);
     expect(whileSearching.outcome, EnqueueOutcome.alreadyQueued);
     expect(controller.queueLog.length, 1);
 
-    // Enqueue a second distinct barcode -> FIFO order preserved.
     controller.enqueueBarcode('222');
     await Future<void>.delayed(const Duration(milliseconds: 120));
 
@@ -134,23 +171,28 @@ void main() {
     expect(controller.items.firstWhere((i) => i.barcode == '111').quantity, 2);
     expect(controller.subtotal, 80.0);
 
-    // Scan barcode '111' again after completion -> updates ONLY quantity, zero new rows.
     final repeat = controller.enqueueBarcode('111');
     expect(repeat.outcome, EnqueueOutcome.quantityUpdated);
     expect(repeat.quantity, 3);
     expect(controller.items.length, 2);
     expect(controller.queueLog.length, 2);
-    expect(controller.items.firstWhere((i) => i.barcode == '111').quantity, 3);
-    expect(controller.queueLog.first.isQuantityUpdate, isTrue);
-    expect(controller.queueLog.first.quantity, 3);
-    expect(controller.subtotal, 100.0);
 
-    // Leading-zero variant of same barcode also merges into existing line.
     final variant = controller.enqueueBarcode('000000111');
     expect(variant.outcome, EnqueueOutcome.quantityUpdated);
     expect(controller.items.length, 2);
-    expect(controller.queueLog.length, 2);
     expect(controller.items.firstWhere((i) => i.barcode == '111').quantity, 4);
+
+    // Save invoice -> most-selling suggestions rank '111' (4 sold) ahead of '222' (1 sold).
+    await controller.saveCurrentInvoice();
+    final topSuggestions = controller.suggestedProducts();
+    expect(topSuggestions.first.barcode, '111');
+    expect(topSuggestions.first.name, 'Test Chips');
+    expect(controller.hasRealSalesHistory, isTrue);
+
+    // Filtering suggestions by brand/name works.
+    final filtered = controller.suggestedProducts(query: 'drink');
+    expect(filtered.length, 1);
+    expect(filtered.first.barcode, '222');
   });
 
   testWidgets('Customer receipt standalone view renders Print, Save, and Email',

@@ -5,6 +5,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import '../models/bill_models.dart';
 import '../services/product_lookup_service.dart';
 import '../state/billing_controller.dart';
+import '../widgets/ai_bot_drawer.dart';
 import '../widgets/item_editor_sheet.dart';
 import 'bill_review_screen.dart';
 import 'history_screen.dart';
@@ -20,6 +21,7 @@ class ScannerScreen extends StatefulWidget {
 }
 
 class _ScannerScreenState extends State<ScannerScreen> {
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final MobileScannerController _scannerController = MobileScannerController(
     detectionSpeed: DetectionSpeed.noDuplicates,
     facing: CameraFacing.back,
@@ -30,7 +32,7 @@ class _ScannerScreenState extends State<ScannerScreen> {
   bool _torchOn = false;
   bool _cameraPaused = false;
   bool _cameraUnavailable = false;
-  bool _queueExpanded = true;
+  String _searchQuery = '';
 
   /// One-shot scan gate: once the camera scans a barcode, it locks until the
   /// user sees the success result and taps "Scan Next" (prevents continuous spam).
@@ -43,14 +45,23 @@ class _ScannerScreenState extends State<ScannerScreen> {
   void initState() {
     super.initState();
     widget.controller.addListener(_onControllerUpdated);
+    _manualCtrl.addListener(_onSearchChanged);
   }
 
   @override
   void dispose() {
     widget.controller.removeListener(_onControllerUpdated);
+    _manualCtrl.removeListener(_onSearchChanged);
     _scannerController.dispose();
     _manualCtrl.dispose();
     super.dispose();
+  }
+
+  void _onSearchChanged() {
+    final next = _manualCtrl.text.trim();
+    if (next != _searchQuery && mounted) {
+      setState(() => _searchQuery = next);
+    }
   }
 
   void _onControllerUpdated() {
@@ -71,9 +82,7 @@ class _ScannerScreenState extends State<ScannerScreen> {
       _lastFeedbackEntryId = entry.id;
       _lastFeedbackStatus = entry.status;
       _lastFeedbackQty = entry.quantity;
-      _playScanFeedback(
-        success: entry.status == LookupStatus.found,
-      );
+      _playScanFeedback(success: entry.status == LookupStatus.found);
     }
   }
 
@@ -87,8 +96,6 @@ class _ScannerScreenState extends State<ScannerScreen> {
   }
 
   void _onBarcodeDetect(BarcodeCapture capture) {
-    // Never fire again while a screen transition is active or while locked
-    // waiting for the current scan's success confirmation + "Scan Next".
     if (_cameraPaused || _gatedEntryId != null) return;
 
     for (final barcode in capture.barcodes) {
@@ -106,7 +113,6 @@ class _ScannerScreenState extends State<ScannerScreen> {
           _lastFeedbackQty = null;
         });
 
-        // If the item was already in cart, notify immediately.
         if (result.outcome == EnqueueOutcome.quantityUpdated) {
           _lastFeedbackEntryId = result.entryId;
           _lastFeedbackStatus = LookupStatus.found;
@@ -210,10 +216,17 @@ class _ScannerScreenState extends State<ScannerScreen> {
   Future<void> _openManualAdd() async {
     final added = await showItemEditorSheet(
       context,
+      initialBarcode:
+          RegExp(r'^\d+$').hasMatch(_searchQuery) ? _searchQuery : null,
+      initialName:
+          _searchQuery.isNotEmpty && !RegExp(r'^\d+$').hasMatch(_searchQuery)
+              ? _searchQuery
+              : null,
       currencySymbol: widget.controller.settings.currencySymbol,
     );
     if (added != null) {
       widget.controller.addOrUpdateItem(added);
+      _manualCtrl.clear();
     }
   }
 
@@ -249,7 +262,13 @@ class _ScannerScreenState extends State<ScannerScreen> {
       builder: (context, _) {
         final ctrl = widget.controller;
         final gatedEntry = ctrl.findQueueEntryById(_gatedEntryId);
+        final latestEntry = ctrl.queueLog.isNotEmpty ? ctrl.queueLog.first : null;
         return Scaffold(
+          key: _scaffoldKey,
+          endDrawer: AiBotDrawer(
+            controller: ctrl,
+            onEditEntry: _openQueueEntryEditor,
+          ),
           appBar: AppBar(
             title: Row(
               children: [
@@ -316,27 +335,221 @@ class _ScannerScreenState extends State<ScannerScreen> {
               ),
             ],
           ),
-          body: Column(
+          body: Stack(
             children: [
-              Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-                  children: [
-                    _buildCameraCard(context, scheme, ctrl, gatedEntry),
-                    const SizedBox(height: 12),
-                    _buildManualEntryBar(scheme),
-                    const SizedBox(height: 10),
-                    _buildDemoChips(scheme),
-                    const SizedBox(height: 14),
-                    _buildAiQueueBotCard(context, scheme, ctrl),
-                  ],
-                ),
+              Column(
+                children: [
+                  Expanded(
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+                      children: [
+                        _buildCameraCard(context, scheme, ctrl, gatedEntry),
+                        const SizedBox(height: 12),
+                        _buildManualEntryBar(scheme),
+                        const SizedBox(height: 12),
+                        _buildMostSellingSuggestions(scheme, ctrl),
+                        if (latestEntry != null) ...[
+                          const SizedBox(height: 12),
+                          _buildLatestScanPill(latestEntry, ctrl, scheme),
+                        ],
+                      ],
+                    ),
+                  ),
+                  _buildBottomCheckoutBar(context, scheme, ctrl),
+                ],
               ),
-              _buildBottomCheckoutBar(context, scheme, ctrl),
+              // Floating AI Side Bot handle anchored on the right edge
+              Positioned(
+                right: 0,
+                top: 265,
+                child: _buildFloatingSideBotTab(ctrl),
+              ),
             ],
           ),
         );
       },
+    );
+  }
+
+  Widget _buildFloatingSideBotTab(BillingController ctrl) {
+    const botAccent = Color(0xFF4F46E5);
+    final pending = ctrl.pendingCount;
+    final attention = ctrl.needsAttentionCount;
+    final total = ctrl.queueLog.length;
+
+    return Material(
+      color: botAccent,
+      elevation: 6,
+      shadowColor: botAccent.withValues(alpha: 0.45),
+      borderRadius: const BorderRadius.horizontal(left: Radius.circular(24)),
+      child: InkWell(
+        onTap: () => _scaffoldKey.currentState?.openEndDrawer(),
+        borderRadius: const BorderRadius.horizontal(left: Radius.circular(24)),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  if (pending > 0)
+                    const SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.2,
+                        color: Colors.white,
+                      ),
+                    )
+                  else
+                    const Icon(
+                      Icons.smart_toy_rounded,
+                      color: Colors.white,
+                      size: 22,
+                    ),
+                  if (attention > 0)
+                    Positioned(
+                      right: -3,
+                      top: -3,
+                      child: Container(
+                        width: 9,
+                        height: 9,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFBBF24),
+                          shape: BoxShape.circle,
+                          border: Border.all(color: botAccent, width: 1.5),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(width: 6),
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'AI Bot',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 11,
+                      height: 1.1,
+                    ),
+                  ),
+                  Text(
+                    pending > 0
+                        ? '$pending live'
+                        : total > 0
+                            ? '$total item${total == 1 ? '' : 's'}'
+                            : 'Queue',
+                    style: const TextStyle(
+                      color: Colors.white70,
+                      fontSize: 9.5,
+                      height: 1.1,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLatestScanPill(
+    QueueEntry entry,
+    BillingController ctrl,
+    ColorScheme scheme,
+  ) {
+    final hasPrice = (entry.matchedPrice ?? 0) > 0;
+    final isSearching = entry.status == LookupStatus.queued ||
+        entry.status == LookupStatus.searching;
+    final Color statusColor = isSearching
+        ? const Color(0xFF4F46E5)
+        : entry.status == LookupStatus.found
+            ? const Color(0xFF059669)
+            : entry.status == LookupStatus.needsPrice
+                ? const Color(0xFFD97706)
+                : const Color(0xFFDC2626);
+
+    return Card(
+      child: InkWell(
+        onTap: () => _scaffoldKey.currentState?.openEndDrawer(),
+        borderRadius: BorderRadius.circular(16),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+          child: Row(
+            children: [
+              Container(
+                width: 10,
+                height: 10,
+                decoration: BoxDecoration(
+                  color: statusColor,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      entry.matchedName?.isNotEmpty == true
+                          ? entry.matchedName!
+                          : 'Barcode ${entry.barcode}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                      ),
+                    ),
+                    Text(
+                      isSearching
+                          ? 'Looking up exact name & price...'
+                          : [
+                              if (hasPrice)
+                                ctrl.formatMoney(entry.matchedPrice!),
+                              'Qty ${entry.quantity}',
+                              if (!hasPrice) 'Needs price',
+                            ].join(' • '),
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: hasPrice
+                            ? scheme.onSurfaceVariant
+                            : const Color(0xFFB45309),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (!isSearching) ...[
+                IconButton(
+                  tooltip: 'Search Price on Google',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () {
+                    ProductLookupService.openGooglePriceSearch(
+                      barcode: entry.barcode,
+                      name: entry.matchedName,
+                      brand: entry.matchedBrand,
+                    );
+                  },
+                  icon: const Icon(Icons.travel_explore_rounded, size: 19),
+                ),
+                IconButton(
+                  tooltip: 'Edit Name / Price',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => _openQueueEntryEditor(entry),
+                  icon: const Icon(Icons.edit_outlined, size: 19),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -348,12 +561,12 @@ class _ScannerScreenState extends State<ScannerScreen> {
   ) {
     final isLocked = gatedEntry != null;
     return ClipRRect(
-      borderRadius: BorderRadius.circular(20),
+      borderRadius: BorderRadius.circular(22),
       child: Container(
-        height: 245,
+        height: 310,
         decoration: BoxDecoration(
           color: const Color(0xFF0F172A),
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(22),
         ),
         child: Stack(
           fit: StackFit.expand,
@@ -369,18 +582,16 @@ class _ScannerScreenState extends State<ScannerScreen> {
                     }
                   });
                 }
-                return _buildCameraFallback(
-                  error.errorDetails?.message,
-                );
+                return _buildCameraFallback(error.errorDetails?.message);
               },
             ),
             if (!_cameraUnavailable && !isLocked)
               Center(
                 child: Container(
-                  width: 220,
-                  height: 120,
+                  width: 235,
+                  height: 135,
                   decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: BorderRadius.circular(18),
                     border: Border.all(
                       color: const Color(0xFF2DD4BF).withValues(alpha: 0.9),
                       width: 2.5,
@@ -396,10 +607,9 @@ class _ScannerScreenState extends State<ScannerScreen> {
                   ),
                 ),
               ),
-            // Top overlay controls
             if (!isLocked)
               Positioned(
-                top: 10,
+                top: 12,
                 left: 12,
                 right: 12,
                 child: Row(
@@ -453,14 +663,14 @@ class _ScannerScreenState extends State<ScannerScreen> {
               ),
             if (!_cameraUnavailable && !isLocked)
               Positioned(
-                bottom: 10,
+                bottom: 12,
                 left: 0,
                 right: 0,
                 child: Center(
                   child: Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 12,
-                      vertical: 4,
+                      vertical: 5,
                     ),
                     decoration: BoxDecoration(
                       color: Colors.black54,
@@ -473,7 +683,6 @@ class _ScannerScreenState extends State<ScannerScreen> {
                   ),
                 ),
               ),
-            // One-shot scan status & success confirmation overlay
             if (isLocked) _buildScanGateOverlay(gatedEntry, ctrl),
           ],
         ),
@@ -511,22 +720,22 @@ class _ScannerScreenState extends State<ScannerScreen> {
     }
 
     return Container(
-      color: const Color(0xE80F172A),
+      color: const Color(0xEB0F172A),
       padding: const EdgeInsets.all(18),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           if (isLoading)
             const SizedBox(
-              width: 34,
-              height: 34,
+              width: 36,
+              height: 36,
               child: CircularProgressIndicator(
                 strokeWidth: 3,
                 color: Color(0xFF818CF8),
               ),
             )
           else
-            Icon(icon, color: accent, size: 42),
+            Icon(icon, color: accent, size: 44),
           const SizedBox(height: 8),
           Text(
             heading,
@@ -548,7 +757,7 @@ class _ScannerScreenState extends State<ScannerScreen> {
             style: const TextStyle(
               color: Colors.white,
               fontWeight: FontWeight.w700,
-              fontSize: 14,
+              fontSize: 14.5,
             ),
           ),
           const SizedBox(height: 4),
@@ -566,44 +775,54 @@ class _ScannerScreenState extends State<ScannerScreen> {
             style: const TextStyle(color: Colors.white70, fontSize: 12),
           ),
           const SizedBox(height: 14),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 8,
+            runSpacing: 8,
             children: [
-              if (isSuccess) ...[
+              if (isSuccess)
                 OutlinedButton.icon(
                   onPressed: () => _incrementGatedItem(entry),
-                  icon: const Icon(Icons.add_rounded, size: 18),
+                  icon: const Icon(Icons.add_rounded, size: 17),
                   label: const Text('+1 Qty'),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: Colors.white,
                     side: const BorderSide(color: Colors.white54),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 10,
-                    ),
+                    visualDensity: VisualDensity.compact,
                   ),
                 ),
-                const SizedBox(width: 10),
-              ] else if (!isLoading) ...[
+              if (!isLoading) ...[
                 OutlinedButton.icon(
                   onPressed: () => _openQueueEntryEditor(entry),
-                  icon: const Icon(Icons.edit_outlined, size: 18),
-                  label: const Text('Edit / Price'),
+                  icon: const Icon(Icons.edit_outlined, size: 17),
+                  label: const Text('Edit'),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: Colors.white,
                     side: const BorderSide(color: Colors.white54),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 10,
-                    ),
+                    visualDensity: VisualDensity.compact,
                   ),
                 ),
-                const SizedBox(width: 10),
+                OutlinedButton.icon(
+                  onPressed: () {
+                    ProductLookupService.openGooglePriceSearch(
+                      barcode: entry.barcode,
+                      name: entry.matchedName,
+                      brand: entry.matchedBrand,
+                    );
+                  },
+                  icon: const Icon(Icons.travel_explore_rounded, size: 17),
+                  label: const Text('Google'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    side: const BorderSide(color: Colors.white54),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                ),
               ],
               FilledButton.icon(
                 onPressed: _unlockNextScan,
                 icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
-                label: Text(isLoading ? 'Cancel Wait' : 'Scan Next'),
+                label: Text(isLoading ? 'Cancel' : 'Scan Next'),
                 style: FilledButton.styleFrom(
                   backgroundColor: accent,
                   foregroundColor: Colors.white,
@@ -648,25 +867,25 @@ class _ScannerScreenState extends State<ScannerScreen> {
           const Icon(
             Icons.videocam_off_outlined,
             color: Color(0xFF5EEAD4),
-            size: 38,
+            size: 40,
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
           const Text(
             'Camera preview unavailable',
             style: TextStyle(
               color: Colors.white,
               fontWeight: FontWeight.w700,
-              fontSize: 14.5,
+              fontSize: 15,
             ),
           ),
           const SizedBox(height: 4),
           Text(
             message ??
-                'Allow camera permission, or enter/tap a barcode below to test.',
+                'Allow camera permission, or enter/tap a suggestion below.',
             textAlign: TextAlign.center,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: Colors.white70, fontSize: 11.5),
+            style: const TextStyle(color: Colors.white70, fontSize: 12),
           ),
         ],
       ),
@@ -683,7 +902,7 @@ class _ScannerScreenState extends State<ScannerScreen> {
             textInputAction: TextInputAction.send,
             onSubmitted: (_) => _submitManualBarcode(),
             decoration: InputDecoration(
-              hintText: 'Enter barcode number...',
+              hintText: 'Enter barcode or search product...',
               prefixIcon: const Icon(Icons.barcode_reader, size: 20),
               isDense: true,
               contentPadding:
@@ -710,32 +929,77 @@ class _ScannerScreenState extends State<ScannerScreen> {
     );
   }
 
-  Widget _buildDemoChips(ColorScheme scheme) {
+  Widget _buildMostSellingSuggestions(
+    ColorScheme scheme,
+    BillingController ctrl,
+  ) {
+    final suggestions = ctrl.suggestedProducts(query: _searchQuery, limit: 8);
+    final isTyping = _searchQuery.isNotEmpty;
+    final headerText = isTyping
+        ? 'Matching suggestions'
+        : ctrl.hasRealSalesHistory
+            ? 'Most selling in your store'
+            : 'Popular suggestions (auto-updates from your sales)';
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          'Quick test barcodes (tap same item again to bump Qty only):',
-          style: TextStyle(
-            fontSize: 11.5,
-            fontWeight: FontWeight.w600,
-            color: scheme.onSurfaceVariant,
-          ),
+        Row(
+          children: [
+            Icon(
+              isTyping
+                  ? Icons.manage_search_rounded
+                  : Icons.local_fire_department_rounded,
+              size: 15,
+              color: isTyping ? scheme.primary : const Color(0xFFEA580C),
+            ),
+            const SizedBox(width: 5),
+            Text(
+              headerText,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ],
         ),
         const SizedBox(height: 6),
         SizedBox(
-          height: 36,
+          height: 38,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
-            itemCount: ProductLookupService.demoCatalog.length,
+            itemCount: suggestions.length + (isTyping ? 1 : 0),
             separatorBuilder: (_, _) => const SizedBox(width: 8),
             itemBuilder: (context, index) {
-              final product = ProductLookupService.demoCatalog[index];
-              final shortName = product.name.split(' ').take(2).join(' ');
+              if (isTyping && index == suggestions.length) {
+                return ActionChip(
+                  avatar: const Icon(Icons.travel_explore_rounded, size: 15),
+                  label: Text(
+                    'Google: "$_searchQuery"',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  onPressed: () {
+                    ProductLookupService.openGooglePriceSearch(
+                      name: _searchQuery,
+                    );
+                  },
+                  visualDensity: VisualDensity.compact,
+                );
+              }
+              final product = suggestions[index];
+              final label = product.soldCount > 0
+                  ? '${product.name} • ${product.soldCount}×'
+                  : product.name;
               return ActionChip(
-                avatar: const Icon(Icons.bolt_rounded, size: 15),
+                avatar: Icon(
+                  product.soldCount > 0
+                      ? Icons.trending_up_rounded
+                      : Icons.bolt_rounded,
+                  size: 15,
+                ),
                 label: Text(
-                  shortName,
+                  label,
                   style: const TextStyle(fontSize: 12),
                 ),
                 onPressed: () => _submitManualBarcode(product.barcode),
@@ -745,251 +1009,6 @@ class _ScannerScreenState extends State<ScannerScreen> {
           ),
         ),
       ],
-    );
-  }
-
-  Widget _buildAiQueueBotCard(
-    BuildContext context,
-    ColorScheme scheme,
-    BillingController ctrl,
-  ) {
-    final pending = ctrl.pendingCount;
-    final attention = ctrl.needsAttentionCount;
-    const botAccent = Color(0xFF4F46E5);
-
-    String statusLabel;
-    if (pending > 0) {
-      statusLabel =
-          'Searching $pending queued item${pending == 1 ? '' : 's'}...';
-    } else if (attention > 0) {
-      statusLabel =
-          '$attention item${attention == 1 ? '' : 's'} need price/details';
-    } else if (ctrl.queueLog.isNotEmpty) {
-      statusLabel = 'Ready — ${ctrl.items.length} unique item(s), ${ctrl.totalQuantity} total qty';
-    } else {
-      statusLabel = 'Ready — scan barcodes to start queue';
-    }
-
-    return Card(
-      child: Column(
-        children: [
-          InkWell(
-            onTap: () => setState(() => _queueExpanded = !_queueExpanded),
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
-              child: Row(
-                children: [
-                  Container(
-                    width: 38,
-                    height: 38,
-                    decoration: BoxDecoration(
-                      color: botAccent.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: pending > 0
-                        ? const Padding(
-                            padding: EdgeInsets.all(9),
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2.4,
-                              color: botAccent,
-                            ),
-                          )
-                        : const Icon(
-                            Icons.smart_toy_rounded,
-                            color: botAccent,
-                            size: 22,
-                          ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            const Text(
-                              'AI Lookup Bot Queue',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 14,
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            if (ctrl.queueLog.isNotEmpty)
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 7,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: botAccent.withValues(alpha: 0.12),
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: Text(
-                                  '${ctrl.queueLog.length}',
-                                  style: const TextStyle(
-                                    color: botAccent,
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          statusLabel,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: attention > 0
-                                ? const Color(0xFFB45309)
-                                : scheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (ctrl.queueLog.isNotEmpty && pending == 0)
-                    IconButton(
-                      tooltip: 'Clear queue log',
-                      onPressed: ctrl.clearQueueHistory,
-                      icon: const Icon(
-                        Icons.cleaning_services_outlined,
-                        size: 18,
-                      ),
-                    ),
-                  Icon(
-                    _queueExpanded ? Icons.expand_less : Icons.expand_more,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ],
-              ),
-            ),
-          ),
-          if (_queueExpanded) ...[
-            const Divider(height: 1),
-            if (ctrl.queueLog.isEmpty)
-              Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-                child: Text(
-                  'Each unique product appears once here.\n'
-                  'When you scan the same product again, only its quantity increases — no duplicate rows.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    color: scheme.onSurfaceVariant,
-                    height: 1.45,
-                  ),
-                ),
-              )
-            else
-              ListView.separated(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                itemCount: ctrl.queueLog.length,
-                separatorBuilder: (_, _) => const Divider(height: 1),
-                itemBuilder: (context, index) {
-                  final entry = ctrl.queueLog[index];
-                  return _buildQueueTile(entry, ctrl);
-                },
-              ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildQueueTile(QueueEntry entry, BillingController ctrl) {
-    Color badgeColor;
-    String badgeText;
-    IconData leadingIcon;
-
-    switch (entry.status) {
-      case LookupStatus.queued:
-        badgeColor = const Color(0xFF64748B);
-        badgeText = 'QUEUED';
-        leadingIcon = Icons.schedule_rounded;
-      case LookupStatus.searching:
-        badgeColor = const Color(0xFF4F46E5);
-        badgeText = 'SEARCHING';
-        leadingIcon = Icons.travel_explore_rounded;
-      case LookupStatus.found:
-        badgeColor = const Color(0xFF059669);
-        badgeText = entry.isQuantityUpdate ? 'QTY ${entry.quantity}' : 'ADDED';
-        leadingIcon = Icons.check_circle_rounded;
-      case LookupStatus.needsPrice:
-        badgeColor = const Color(0xFFD97706);
-        badgeText = 'ADD PRICE';
-        leadingIcon = Icons.edit_note_rounded;
-      case LookupStatus.notFound:
-        badgeColor = const Color(0xFFDC2626);
-        badgeText = 'NOT FOUND';
-        leadingIcon = Icons.search_off_rounded;
-      case LookupStatus.error:
-        badgeColor = const Color(0xFFDC2626);
-        badgeText = 'RETRY/EDIT';
-        leadingIcon = Icons.error_outline_rounded;
-    }
-
-    final isInteractive = entry.status == LookupStatus.found ||
-        entry.status == LookupStatus.needsPrice ||
-        entry.status == LookupStatus.notFound ||
-        entry.status == LookupStatus.error;
-
-    return ListTile(
-      dense: true,
-      onTap: isInteractive ? () => _openQueueEntryEditor(entry) : null,
-      leading: Icon(leadingIcon, color: badgeColor, size: 22),
-      title: Text(
-        entry.matchedName?.isNotEmpty == true
-            ? entry.matchedName!
-            : 'Barcode ${entry.barcode}',
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-      ),
-      subtitle: Text(
-        [
-          if (entry.matchedBrand?.isNotEmpty == true) entry.matchedBrand!,
-          entry.message,
-        ].join(' • '),
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-        style: const TextStyle(fontSize: 11.5),
-      ),
-      trailing: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-            decoration: BoxDecoration(
-              color: badgeColor.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: Text(
-              badgeText,
-              style: TextStyle(
-                color: badgeColor,
-                fontSize: 9.5,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-          ),
-          if ((entry.matchedPrice ?? 0) > 0) ...[
-            const SizedBox(height: 2),
-            Text(
-              entry.quantity > 1
-                  ? '${entry.quantity}× ${ctrl.formatMoney(entry.matchedPrice!)}'
-                  : ctrl.formatMoney(entry.matchedPrice!),
-              style:
-                  const TextStyle(fontWeight: FontWeight.w700, fontSize: 11.5),
-            ),
-          ],
-        ],
-      ),
     );
   }
 

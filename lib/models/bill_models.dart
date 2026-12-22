@@ -161,6 +161,67 @@ class QueueEntry {
   }
 }
 
+/// Persisted product memory used for instant repeat lookups and dynamic Most-Selling suggestions.
+class CatalogProduct {
+  final String barcode;
+  final String name;
+  final String brand;
+  final double price;
+  final int soldCount;
+  final DateTime lastUsedAt;
+  final String source;
+
+  const CatalogProduct({
+    required this.barcode,
+    required this.name,
+    required this.brand,
+    required this.price,
+    this.soldCount = 1,
+    required this.lastUsedAt,
+    this.source = 'Catalog',
+  });
+
+  CatalogProduct copyWith({
+    String? name,
+    String? brand,
+    double? price,
+    int? soldCount,
+    DateTime? lastUsedAt,
+    String? source,
+  }) {
+    return CatalogProduct(
+      barcode: barcode,
+      name: name ?? this.name,
+      brand: brand ?? this.brand,
+      price: price ?? this.price,
+      soldCount: soldCount ?? this.soldCount,
+      lastUsedAt: lastUsedAt ?? this.lastUsedAt,
+      source: source ?? this.source,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'barcode': barcode,
+        'name': name,
+        'brand': brand,
+        'price': price,
+        'soldCount': soldCount,
+        'lastUsedAt': lastUsedAt.toIso8601String(),
+        'source': source,
+      };
+
+  factory CatalogProduct.fromJson(Map<String, dynamic> json) => CatalogProduct(
+        barcode: json['barcode']?.toString() ?? '',
+        name: json['name']?.toString() ?? '',
+        brand: json['brand']?.toString() ?? '',
+        price: (json['price'] as num?)?.toDouble() ?? 0.0,
+        soldCount: (json['soldCount'] as num?)?.toInt() ?? 1,
+        lastUsedAt: DateTime.tryParse(json['lastUsedAt']?.toString() ?? '') ??
+            DateTime.now(),
+        source: json['source']?.toString() ?? 'Catalog',
+      );
+}
+
 class ShopSettings {
   final String shopName;
   final String shopAddress;
