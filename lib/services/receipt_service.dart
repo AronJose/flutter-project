@@ -1,5 +1,9 @@
-import 'dart:typed_data';
+import 'dart:io';
 
+import 'package:flutter/foundation.dart';
+import 'package:mailer/mailer.dart';
+import 'package:mailer/smtp_server.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
@@ -8,10 +12,64 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../models/bill_models.dart';
 
+enum EmailDeliveryResult {
+  sentDirect,
+  openedShareSheet,
+}
+
 class ReceiptService {
   static String _pdfCurrency(String symbol) {
     // Built-in Helvetica PDF font lacks the ₹ glyph; render Rs. cleanly in PDF.
     return symbol == '₹' ? 'Rs. ' : symbol;
+  }
+
+  /// Short description attached alongside the PDF receipt or WhatsApp link.
+  static String shortDescription(Invoice invoice, {String? receiptUrl}) {
+    final buf = StringBuffer();
+    buf.writeln(
+      'Thank you for shopping at ${invoice.shopName}!',
+    );
+    buf.writeln(
+      'Please find your digital receipt (${invoice.invoiceNumber}) — Total: ${invoice.formatMoney(invoice.grandTotal)}.',
+    );
+    if (receiptUrl != null && receiptUrl.startsWith('http')) {
+      buf.writeln();
+      buf.writeln('View / Print / Save receipt: $receiptUrl');
+    } else {
+      buf.writeln('All itemized details are attached in the PDF receipt.');
+    }
+    return buf.toString().trim();
+  }
+
+  /// Normalizes phone digits for WhatsApp (auto-prefixes 91 for 10-digit Indian numbers).
+  static String normalizeWhatsAppPhone(String rawPhone) {
+    final digits = rawPhone.replaceAll(RegExp(r'\D'), '');
+    if (digits.length == 10) return '91$digits';
+    if (digits.length == 11 && digits.startsWith('0')) {
+      return '91${digits.substring(1)}';
+    }
+    return digits;
+  }
+
+  static Uri? buildWhatsAppUri(
+    Invoice invoice,
+    String rawPhone, {
+    String? receiptUrl,
+  }) {
+    final phone = normalizeWhatsAppPhone(rawPhone);
+    if (phone.length < 10) return null;
+    final text = shortDescription(invoice, receiptUrl: receiptUrl);
+    return Uri.https('wa.me', '/$phone', {'text': text});
+  }
+
+  static Future<bool> sendWhatsAppReceipt(
+    Invoice invoice,
+    String rawPhone, {
+    String? receiptUrl,
+  }) async {
+    final uri = buildWhatsAppUri(invoice, rawPhone, receiptUrl: receiptUrl);
+    if (uri == null) return false;
+    return launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 
   static Future<Uint8List> buildReceiptPdf(
@@ -252,17 +310,82 @@ class ReceiptService {
     );
   }
 
+  /// Sends the receipt as an attached PDF with a short shop description:
+  /// - If Gmail SMTP credentials are saved in [settings], sends directly in background.
+  /// - Otherwise writes the PDF to a temp file and opens the native share sheet with the PDF attached.
+  static Future<EmailDeliveryResult> sendEmailWithPdf(
+    Invoice invoice, {
+    required String toEmail,
+    ShopSettings? settings,
+    String? qrData,
+  }) async {
+    final cleanTo = toEmail.trim();
+    final subject = 'Receipt ${invoice.invoiceNumber} - ${invoice.shopName}';
+    final description = shortDescription(
+      invoice,
+      receiptUrl: (qrData != null && qrData.startsWith('http')) ? qrData : null,
+    );
+    final pdfBytes = await buildReceiptPdf(invoice, qrData: qrData);
+
+    if (!kIsWeb && settings != null && settings.hasSmtpConfig) {
+      final dir = await getTemporaryDirectory();
+      final pdfFile = File('${dir.path}/${invoice.invoiceNumber}.pdf');
+      await pdfFile.writeAsBytes(pdfBytes, flush: true);
+
+      final smtpServer = gmail(
+        settings.smtpEmail.trim(),
+        settings.smtpAppPassword.replaceAll(' ', '').trim(),
+      );
+
+      final message = Message()
+        ..from = Address(settings.smtpEmail.trim(), invoice.shopName)
+        ..recipients.add(cleanTo)
+        ..subject = subject
+        ..text = description
+        ..attachments.add(FileAttachment(pdfFile));
+
+      await send(message, smtpServer);
+      return EmailDeliveryResult.sentDirect;
+    }
+
+    if (!kIsWeb) {
+      final dir = await getTemporaryDirectory();
+      final pdfFile = File('${dir.path}/${invoice.invoiceNumber}.pdf');
+      await pdfFile.writeAsBytes(pdfBytes, flush: true);
+
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(pdfFile.path, mimeType: 'application/pdf')],
+          subject: subject,
+          text: description,
+        ),
+      );
+      return EmailDeliveryResult.openedShareSheet;
+    }
+
+    // Web fallback: open mailto with short description + receipt link.
+    final uri = Uri(
+      scheme: 'mailto',
+      path: cleanTo,
+      query:
+          'subject=${Uri.encodeComponent(subject)}&body=${Uri.encodeComponent(description)}',
+    );
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
+    return EmailDeliveryResult.openedShareSheet;
+  }
+
   static Future<bool> emailReceipt(
     Invoice invoice, {
     String? overrideEmail,
   }) async {
     final to = (overrideEmail ?? invoice.customerEmail).trim();
     final subject = 'Receipt ${invoice.invoiceNumber} - ${invoice.shopName}';
-    final body = invoice.toFormattedText();
+    final body = shortDescription(invoice);
     final uri = Uri(
       scheme: 'mailto',
       path: to,
-      query: 'subject=${Uri.encodeComponent(subject)}&body=${Uri.encodeComponent(body)}',
+      query:
+          'subject=${Uri.encodeComponent(subject)}&body=${Uri.encodeComponent(body)}',
     );
     return launchUrl(uri, mode: LaunchMode.externalApplication);
   }

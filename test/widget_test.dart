@@ -2,6 +2,7 @@ import 'package:flutter_project/main.dart';
 import 'package:flutter_project/models/bill_models.dart';
 import 'package:flutter_project/services/packet_ocr_service.dart';
 import 'package:flutter_project/services/product_lookup_service.dart';
+import 'package:flutter_project/services/receipt_service.dart';
 import 'package:flutter_project/services/storage_service.dart';
 import 'package:flutter_project/state/billing_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -124,6 +125,44 @@ FSSAI Lic. No. 10012021000071
     expect(result.weight, '100g');
     expect(result.fullName, 'Amul Pasteurized Butter 100g');
     expect(result.price, 60.0);
+  });
+
+  test('ReceiptService builds Indian WhatsApp link and short PDF description', () {
+    expect(ReceiptService.normalizeWhatsAppPhone('9876543210'), '919876543210');
+    expect(ReceiptService.normalizeWhatsAppPhone('09876543210'), '919876543210');
+    expect(ReceiptService.normalizeWhatsAppPhone('+91 98765 43210'), '919876543210');
+
+    final inv = Invoice(
+      id: 'w1',
+      invoiceNumber: 'INV-WA-001',
+      createdAt: DateTime(2026, 12, 23, 18, 0),
+      shopName: 'Kochi Smart Store',
+      shopAddress: 'Kochi',
+      shopPhone: '9876543210',
+      items: const [
+        BillItem(
+          id: '1',
+          barcode: '111',
+          name: 'Butter',
+          brand: 'Amul',
+          price: 60,
+          quantity: 1,
+        ),
+      ],
+    );
+    final desc = ReceiptService.shortDescription(inv);
+    expect(desc.contains('Kochi Smart Store'), isTrue);
+    expect(desc.contains('INV-WA-001'), isTrue);
+    expect(desc.contains('PDF receipt'), isTrue);
+
+    final waUri = ReceiptService.buildWhatsAppUri(
+      inv,
+      '9876543210',
+      receiptUrl: 'https://aronjose.github.io/flutter-project/receipt.html?bill=abc',
+    );
+    expect(waUri, isNotNull);
+    expect(waUri!.host, 'wa.me');
+    expect(waUri.path, '/919876543210');
   });
 
   test('Invoice totals and QR payload round-trip', () {

@@ -33,6 +33,40 @@ Future<String?> promptCustomerEmailDialog(BuildContext context) {
   );
 }
 
+Future<String?> promptCustomerPhoneDialog(
+  BuildContext context, {
+  String initialPhone = '',
+}) {
+  final ctrl = TextEditingController(text: initialPhone);
+  return showDialog<String>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Send via WhatsApp'),
+      content: TextField(
+        controller: ctrl,
+        keyboardType: TextInputType.phone,
+        autofocus: true,
+        decoration: const InputDecoration(
+          labelText: 'Customer Mobile Number',
+          hintText: '9876543210',
+          prefixIcon: Icon(Icons.phone_outlined),
+          helperText: '10-digit Indian numbers automatically use +91',
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
+          child: const Text('Open WhatsApp'),
+        ),
+      ],
+    ),
+  );
+}
+
 class CustomerReceiptScreen extends StatelessWidget {
   final Invoice invoice;
   final String? qrData;

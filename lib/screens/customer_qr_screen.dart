@@ -65,22 +65,65 @@ class _CustomerQrScreenState extends State<CustomerQrScreen> {
     );
   }
 
+  bool _sendingEmail = false;
+
   Future<void> _sendEmail() async {
     String email = widget.invoice.customerEmail;
     if (email.trim().isEmpty) {
       final entered = await promptCustomerEmailDialog(context);
-      if (entered == null) return;
-      email = entered;
+      if (entered == null || entered.trim().isEmpty) return;
+      email = entered.trim();
     }
-    final ok = await ReceiptService.emailReceipt(
+    setState(() => _sendingEmail = true);
+    try {
+      final result = await ReceiptService.sendEmailWithPdf(
+        widget.invoice,
+        toEmail: email,
+        settings: widget.settings,
+        qrData: _qrPayload,
+      );
+      if (!mounted) return;
+      if (result == EmailDeliveryResult.sentDirect) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('PDF receipt sent directly to $email!'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Email failed: $e'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _sendingEmail = false);
+    }
+  }
+
+  Future<void> _sendWhatsApp() async {
+    String phone = widget.invoice.customerPhone;
+    final entered = await promptCustomerPhoneDialog(
+      context,
+      initialPhone: phone,
+    );
+    if (entered == null || entered.trim().isEmpty) return;
+    phone = entered.trim();
+
+    final receiptUrl = _qrPayload.startsWith('http') ? _qrPayload : null;
+    final ok = await ReceiptService.sendWhatsAppReceipt(
       widget.invoice,
-      overrideEmail: email,
+      phone,
+      receiptUrl: receiptUrl,
     );
     if (!mounted) return;
     if (!ok) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('No email app found on this device.'),
+          content: Text('Could not open WhatsApp. Check the phone number.'),
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -270,14 +313,35 @@ class _CustomerQrScreenState extends State<CustomerQrScreen> {
               const SizedBox(width: 8),
               Expanded(
                 child: OutlinedButton.icon(
-                  onPressed: _sendEmail,
-                  icon: const Icon(Icons.email_outlined, size: 18),
-                  label: const Text('Email', maxLines: 1),
+                  onPressed: _sendingEmail ? null : _sendEmail,
+                  icon: _sendingEmail
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.email_outlined, size: 18),
+                  label: Text(_sendingEmail ? 'Sending' : 'Email', maxLines: 1),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: _sendWhatsApp,
+            icon: const Icon(
+              Icons.chat_rounded,
+              size: 18,
+              color: Color(0xFF16A34A),
+            ),
+            label: const Text('Send on WhatsApp (Direct Number)'),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: const Color(0xFF15803D),
+              side: const BorderSide(color: Color(0xFF86EFAC)),
+              padding: const EdgeInsets.symmetric(vertical: 12),
+            ),
+          ),
+          const SizedBox(height: 4),
           TextButton.icon(
             onPressed: () => ReceiptService.shareReceiptText(widget.invoice),
             icon: const Icon(Icons.share_outlined, size: 18),

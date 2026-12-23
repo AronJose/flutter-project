@@ -20,6 +20,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late final TextEditingController _receiptUrlCtrl;
   late final TextEditingController _googleKeyCtrl;
   late final TextEditingController _googleCseCtrl;
+  late final TextEditingController _smtpEmailCtrl;
+  late final TextEditingController _smtpPasswordCtrl;
   late double _defaultTaxRate;
 
   @override
@@ -33,6 +35,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _receiptUrlCtrl = TextEditingController(text: s.receiptBaseUrl);
     _googleKeyCtrl = TextEditingController(text: s.googleApiKey);
     _googleCseCtrl = TextEditingController(text: s.googleCseId);
+    _smtpEmailCtrl = TextEditingController(text: s.smtpEmail);
+    _smtpPasswordCtrl = TextEditingController(text: s.smtpAppPassword);
     _defaultTaxRate = s.defaultTaxRate;
   }
 
@@ -45,6 +49,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _receiptUrlCtrl.dispose();
     _googleKeyCtrl.dispose();
     _googleCseCtrl.dispose();
+    _smtpEmailCtrl.dispose();
+    _smtpPasswordCtrl.dispose();
     super.dispose();
   }
 
@@ -62,6 +68,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       receiptBaseUrl: _receiptUrlCtrl.text.trim(),
       googleApiKey: _googleKeyCtrl.text.trim(),
       googleCseId: _googleCseCtrl.text.trim(),
+      smtpEmail: _smtpEmailCtrl.text.trim(),
+      smtpAppPassword: _smtpPasswordCtrl.text.trim(),
     );
     await widget.controller.updateSettings(updated);
     if (!mounted) return;
@@ -230,6 +238,48 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     decoration: const InputDecoration(
                       labelText: 'Search Engine ID (cx)',
                       prefixIcon: Icon(Icons.search_rounded),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Direct Email PDF (Gmail SMTP — Optional)',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Enter your Gmail address and a 16-digit Google App Password to send the attached PDF receipt directly to customers without opening the email app. Stored locally on this device only.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _smtpEmailCtrl,
+                    keyboardType: TextInputType.emailAddress,
+                    decoration: const InputDecoration(
+                      labelText: 'Sender Gmail Address',
+                      hintText: 'yourshop@gmail.com',
+                      prefixIcon: Icon(Icons.alternate_email_rounded),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _smtpPasswordCtrl,
+                    obscureText: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Gmail App Password',
+                      prefixIcon: Icon(Icons.lock_outline_rounded),
                     ),
                   ),
                 ],
