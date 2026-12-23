@@ -1,8 +1,10 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../models/bill_models.dart';
+import '../services/packet_ocr_service.dart';
 import '../services/product_lookup_service.dart';
 import '../state/billing_controller.dart';
 import '../widgets/ai_bot_drawer.dart';
@@ -792,6 +794,51 @@ class _ScannerScreenState extends State<ScannerScreen> {
                   ),
                 ),
               if (!isLoading) ...[
+                if (!kIsWeb && !isSuccess)
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      try {
+                        final scanned =
+                            await PacketOcrService.scanPacketFromCamera();
+                        if (!mounted || scanned == null) return;
+                        final existing =
+                            widget.controller.findItemById(entry.itemId);
+                        final updated = await showItemEditorSheet(
+                          context,
+                          existing: existing,
+                          initialBarcode: entry.barcode,
+                          initialName: scanned.name.isNotEmpty
+                              ? scanned.name
+                              : entry.matchedName,
+                          initialBrand: entry.matchedBrand,
+                          initialPrice: scanned.price > 0
+                              ? scanned.price
+                              : entry.matchedPrice,
+                          currencySymbol:
+                              widget.controller.settings.currencySymbol,
+                        );
+                        if (updated != null) {
+                          widget.controller
+                              .addOrUpdateItem(updated, queueEntryId: entry.id);
+                        }
+                      } catch (e) {
+                        if (!mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('Packet scan failed: $e'),
+                            behavior: SnackBarBehavior.floating,
+                          ),
+                        );
+                      }
+                    },
+                    icon: const Icon(Icons.document_scanner_outlined, size: 17),
+                    label: const Text('Scan Packet'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      side: const BorderSide(color: Colors.white54),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ),
                 OutlinedButton.icon(
                   onPressed: () => _openQueueEntryEditor(entry),
                   icon: const Icon(Icons.edit_outlined, size: 17),

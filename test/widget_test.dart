@@ -1,5 +1,6 @@
 import 'package:flutter_project/main.dart';
 import 'package:flutter_project/models/bill_models.dart';
+import 'package:flutter_project/services/packet_ocr_service.dart';
 import 'package:flutter_project/services/product_lookup_service.dart';
 import 'package:flutter_project/services/storage_service.dart';
 import 'package:flutter_project/state/billing_controller.dart';
@@ -108,6 +109,19 @@ void main() {
       ProductLookupService.barcodeVariants('0302993918288'),
       ['0302993918288', '302993918288'],
     );
+  });
+
+  test('PacketOcrService parses product name and Indian MRP from label text', () {
+    const sample = '''
+NET WT 100g
+Amul Pasteurized Butter
+MFD: 01/12/2026
+MRP Rs. 60.00 (incl. of all taxes)
+FSSAI Lic. No. 10012021000071
+''';
+    final result = PacketOcrService.parsePacketText(sample);
+    expect(result.name, 'Amul Pasteurized Butter');
+    expect(result.price, 60.0);
   });
 
   test('Invoice totals and QR payload round-trip', () {

@@ -1,6 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/bill_models.dart';
+import '../services/packet_ocr_service.dart';
 import '../services/product_lookup_service.dart';
 
 Future<BillItem?> showItemEditorSheet(
@@ -111,6 +113,42 @@ class _ItemEditorFormState extends State<_ItemEditorForm> {
     );
   }
 
+  bool _scanningPacket = false;
+
+  Future<void> _scanPacket() async {
+    setState(() => _scanningPacket = true);
+    try {
+      final result = await PacketOcrService.scanPacketFromCamera();
+      if (!mounted || result == null) return;
+      if (result.name.isNotEmpty) {
+        _nameCtrl.text = result.name;
+      }
+      if (result.price > 0) {
+        _priceCtrl.text = result.price.toStringAsFixed(2);
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            result.hasAnyData
+                ? 'Scanned packet! Please verify Name & MRP.'
+                : 'No clear text found. Try closer lighting on the MRP label.',
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Packet scan failed: $e'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _scanningPacket = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
@@ -124,11 +162,32 @@ class _ItemEditorFormState extends State<_ItemEditorForm> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                isEditing ? 'Edit Product' : 'Add Product',
-                style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w700,
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      isEditing ? 'Edit Product' : 'Add Product',
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
                     ),
+                  ),
+                  if (!kIsWeb)
+                    FilledButton.tonalIcon(
+                      onPressed: _scanningPacket ? null : _scanPacket,
+                      icon: _scanningPacket
+                          ? const SizedBox(
+                              width: 15,
+                              height: 15,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.document_scanner_outlined, size: 17),
+                      label: Text(_scanningPacket ? 'Reading...' : 'Scan Packet'),
+                      style: FilledButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    ),
+                ],
               ),
               const SizedBox(height: 16),
               TextFormField(
