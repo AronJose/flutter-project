@@ -100,6 +100,14 @@ void main() {
     );
     expect(formatIndianCurrency(125000), '₹1,25,000.00');
     expect(formatIndianCurrency(26.25), '₹26.25');
+    expect(
+      ProductLookupService.barcodeVariants('302993918288'),
+      ['302993918288', '0302993918288'],
+    );
+    expect(
+      ProductLookupService.barcodeVariants('0302993918288'),
+      ['0302993918288', '302993918288'],
+    );
   });
 
   test('Invoice totals and QR payload round-trip', () {

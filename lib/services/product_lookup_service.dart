@@ -213,6 +213,28 @@ class ProductLookupService {
     return brand;
   }
 
+  /// Generates normalized EAN-13 / UPC-A variants (with and without leading zeros)
+  /// so more products match across Open Food/Beauty/Products Facts and UPCitemdb.
+  static List<String> barcodeVariants(String rawBarcode) {
+    final trimmed = rawBarcode.trim();
+    if (trimmed.isEmpty) return const [];
+    final variants = <String>[trimmed];
+    if (RegExp(r'^\d+$').hasMatch(trimmed)) {
+      if (trimmed.length == 12) {
+        variants.add('0$trimmed');
+      } else if (trimmed.length == 13 && trimmed.startsWith('0')) {
+        variants.add(trimmed.substring(1));
+      }
+      if (trimmed.length > 8) {
+        final stripped = trimmed.replaceFirst(RegExp(r'^0+'), '');
+        if (stripped.isNotEmpty && !variants.contains(stripped)) {
+          variants.add(stripped);
+        }
+      }
+    }
+    return variants;
+  }
+
   Future<LookupResult> lookupBarcode(
     String rawBarcode, {
     required ShopSettings settings,
@@ -226,6 +248,8 @@ class ProductLookupService {
         message: 'Empty barcode received.',
       );
     }
+
+    final variants = barcodeVariants(barcode);
 
     // 1. Instant hit from your shop's saved catalog (exact name & last edited price).
     if (cachedProduct != null && cachedProduct.price > 0) {
@@ -247,20 +271,27 @@ class ProductLookupService {
       }
     }
 
-    // 3. Open Food Facts (exact name & brand) + Open Prices API (INR price lookup).
-    final offResult = await _lookupOpenFoodFacts(barcode);
+    // 3. Open Food/Beauty/Products Facts (exact name & brand) + Open Prices API (INR price lookup).
+    LookupResult? offResult;
+    for (final candidate in variants) {
+      offResult = await _lookupOpenFoodFacts(candidate);
+      if (offResult != null && offResult.found) break;
+    }
     if (offResult != null && offResult.found) {
       double price = offResult.price;
       String source = offResult.source;
       String message = offResult.message;
 
-      // Try Open Prices (INR) first.
+      // Try Open Prices (INR) across barcode variants.
       if (price <= 0) {
-        final inrPrice = await _lookupOpenPricesInr(barcode);
-        if (inrPrice != null && inrPrice > 0) {
-          price = inrPrice;
-          source = 'Open Food Facts + Open Prices';
-          message = 'Found exact name & INR price online.';
+        for (final candidate in variants) {
+          final inrPrice = await _lookupOpenPricesInr(candidate);
+          if (inrPrice != null && inrPrice > 0) {
+            price = inrPrice;
+            source = '${offResult.source} + Open Prices';
+            message = 'Found exact name & INR price online.';
+            break;
+          }
         }
       }
 
@@ -289,9 +320,11 @@ class ProductLookupService {
     }
 
     // 4. UPCitemdb (Android native only — blocked by browser CORS on web).
-    final upcResult = await _lookupUpcItemDb(barcode);
-    if (upcResult != null && upcResult.found) {
-      return upcResult;
+    for (final candidate in variants) {
+      final upcResult = await _lookupUpcItemDb(candidate);
+      if (upcResult != null && upcResult.found) {
+        return upcResult;
+      }
     }
 
     // 5. Saved catalog name without price, or starter demo catalog fallback.
