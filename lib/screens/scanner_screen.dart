@@ -10,6 +10,7 @@ import '../state/billing_controller.dart';
 import '../widgets/ai_bot_drawer.dart';
 import '../widgets/item_editor_sheet.dart';
 import 'bill_review_screen.dart';
+import 'guided_packet_scan_screen.dart';
 import 'history_screen.dart';
 import 'settings_screen.dart';
 
@@ -85,6 +86,109 @@ class _ScannerScreenState extends State<ScannerScreen> {
       _lastFeedbackStatus = entry.status;
       _lastFeedbackQty = entry.quantity;
       _playScanFeedback(success: entry.status == LookupStatus.found);
+
+      // Automatically open guided live camera wizard when barcode has no online data.
+      if (!kIsWeb &&
+          entry.status == LookupStatus.notFound &&
+          _autoGuidedEntryId != entry.id &&
+          !_cameraPaused) {
+        _autoGuidedEntryId = entry.id;
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Barcode data not found — opening guided packet camera...',
+            ),
+            duration: Duration(milliseconds: 1400),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+        Future<void>.delayed(const Duration(milliseconds: 950), () {
+          if (mounted && _gatedEntryId == entry.id && !_cameraPaused) {
+            _openGuidedPacketScan(entry);
+          }
+        });
+      }
+    }
+  }
+
+  String? _autoGuidedEntryId;
+
+  Future<void> _openGuidedPacketScan(QueueEntry entry) async {
+    if (_cameraPaused) return;
+    setState(() => _cameraPaused = true);
+    try {
+      await _scannerController.stop();
+    } catch (_) {}
+    if (!mounted) return;
+
+    PacketScanResult? scanned;
+    try {
+      scanned = await Navigator.of(context).push<PacketScanResult>(
+        MaterialPageRoute(
+          builder: (_) => GuidedPacketScanScreen(
+            barcode: entry.barcode,
+            initialName: entry.matchedName,
+            initialPrice: entry.matchedPrice,
+            currencySymbol: widget.controller.settings.currencySymbol,
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _cameraPaused = false);
+        try {
+          await _scannerController.start();
+        } catch (_) {}
+      }
+    }
+
+    if (!mounted || scanned == null) return;
+
+    final fullName = scanned.fullName.isNotEmpty
+        ? scanned.fullName
+        : (entry.matchedName ?? '');
+    final price = scanned.price > 0 ? scanned.price : (entry.matchedPrice ?? 0.0);
+
+    // If both name and MRP were read cleanly, save immediately to bill + local catalog!
+    if (fullName.isNotEmpty && price > 0) {
+      final existing = widget.controller.findItemById(entry.itemId);
+      final item = BillItem(
+        id: existing?.id ?? 'item_${DateTime.now().microsecondsSinceEpoch}',
+        barcode: entry.barcode,
+        name: fullName,
+        brand: entry.matchedBrand ?? '',
+        price: price,
+        quantity: existing?.quantity ?? 1,
+        source: 'Packet Scan',
+      );
+      widget.controller.addOrUpdateItem(item, queueEntryId: entry.id);
+      _unlockNextScan();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Saved "$fullName" (${widget.controller.formatMoney(price)}) for future scans!',
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    // Otherwise open the editor pre-filled with whatever was captured.
+    final existing = widget.controller.findItemById(entry.itemId);
+    final updated = await showItemEditorSheet(
+      context,
+      existing: existing,
+      initialBarcode: entry.barcode,
+      initialName: fullName,
+      initialBrand: entry.matchedBrand,
+      initialPrice: price,
+      currencySymbol: widget.controller.settings.currencySymbol,
+    );
+    if (updated != null) {
+      widget.controller.addOrUpdateItem(updated, queueEntryId: entry.id);
+      _unlockNextScan();
     }
   }
 
@@ -679,7 +783,7 @@ class _ScannerScreenState extends State<ScannerScreen> {
                       borderRadius: BorderRadius.circular(14),
                     ),
                     child: const Text(
-                      'Scans once, confirms success, then waits for Scan Next',
+                      'One-shot scan • Confirms before next',
                       style: TextStyle(color: Colors.white, fontSize: 11),
                     ),
                   ),
@@ -796,41 +900,7 @@ class _ScannerScreenState extends State<ScannerScreen> {
               if (!isLoading) ...[
                 if (!kIsWeb && !isSuccess)
                   OutlinedButton.icon(
-                    onPressed: () async {
-                      try {
-                        final scanned =
-                            await PacketOcrService.scanPacketFromCamera();
-                        if (!mounted || scanned == null) return;
-                        final existing =
-                            widget.controller.findItemById(entry.itemId);
-                        final updated = await showItemEditorSheet(
-                          context,
-                          existing: existing,
-                          initialBarcode: entry.barcode,
-                          initialName: scanned.name.isNotEmpty
-                              ? scanned.name
-                              : entry.matchedName,
-                          initialBrand: entry.matchedBrand,
-                          initialPrice: scanned.price > 0
-                              ? scanned.price
-                              : entry.matchedPrice,
-                          currencySymbol:
-                              widget.controller.settings.currencySymbol,
-                        );
-                        if (updated != null) {
-                          widget.controller
-                              .addOrUpdateItem(updated, queueEntryId: entry.id);
-                        }
-                      } catch (e) {
-                        if (!mounted) return;
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text('Packet scan failed: $e'),
-                            behavior: SnackBarBehavior.floating,
-                          ),
-                        );
-                      }
-                    },
+                    onPressed: () => _openGuidedPacketScan(entry),
                     icon: const Icon(Icons.document_scanner_outlined, size: 17),
                     label: const Text('Scan Packet'),
                     style: OutlinedButton.styleFrom(

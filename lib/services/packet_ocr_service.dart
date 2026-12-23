@@ -5,25 +5,37 @@ import 'package:image_picker/image_picker.dart';
 class PacketScanResult {
   final String name;
   final String brand;
+  final String weight;
   final double price;
   final String rawText;
 
   const PacketScanResult({
     this.name = '',
     this.brand = '',
+    this.weight = '',
     this.price = 0.0,
     this.rawText = '',
   });
 
-  bool get hasAnyData => name.isNotEmpty || price > 0;
+  /// Combines name and optional weight cleanly for billing (e.g., "Amul Butter 100g").
+  String get fullName {
+    final cleanName = name.trim();
+    final cleanWeight = weight.trim();
+    if (cleanWeight.isEmpty) return cleanName;
+    if (cleanName.toLowerCase().contains(cleanWeight.toLowerCase())) {
+      return cleanName;
+    }
+    return '$cleanName $cleanWeight'.trim();
+  }
+
+  bool get hasAnyData => name.isNotEmpty || weight.isNotEmpty || price > 0;
 }
 
 class PacketOcrService {
   static final ImagePicker _picker = ImagePicker();
 
   /// Captures a photo of the product packet/MRP label and extracts
-  /// product name and Indian MRP using on-device ML Kit OCR (free & offline).
-  /// Returns null if the user cancelled the camera.
+  /// product name, weight, and Indian MRP using on-device ML Kit OCR (free & offline).
   static Future<PacketScanResult?> scanPacketFromCamera({
     ImageSource source = ImageSource.camera,
   }) async {
@@ -40,9 +52,19 @@ class PacketOcrService {
     );
     if (file == null) return null;
 
+    return recognizeFromFilePath(file.path);
+  }
+
+  /// Runs on-device ML Kit OCR on an existing image file path.
+  static Future<PacketScanResult> recognizeFromFilePath(String path) async {
+    if (kIsWeb) {
+      throw UnsupportedError(
+        'Packet OCR uses on-device ML Kit and works on the Android/iOS app.',
+      );
+    }
     final recognizer = TextRecognizer(script: TextRecognitionScript.latin);
     try {
-      final inputImage = InputImage.fromFilePath(file.path);
+      final inputImage = InputImage.fromFilePath(path);
       final recognized = await recognizer.processImage(inputImage);
       return parsePacketText(recognized.text);
     } finally {
@@ -51,7 +73,7 @@ class PacketOcrService {
   }
 
   /// Pure-Dart parser for OCR text from Indian retail product packets.
-  /// Extracts Indian MRP (₹) and the cleanest candidate product name.
+  /// Extracts Indian MRP (₹), weight/size (g/kg/ml/L), and the cleanest product name.
   static PacketScanResult parsePacketText(String rawText) {
     final lines = rawText
         .split(RegExp(r'\r?\n'))
@@ -59,19 +81,20 @@ class PacketOcrService {
         .where((l) => l.isNotEmpty)
         .toList();
 
-    final price = _extractMrp(rawText);
+    final price = extractMrp(rawText);
+    final weight = extractWeight(rawText);
     final name = _extractProductName(lines);
 
     return PacketScanResult(
       name: name,
       brand: '',
+      weight: weight,
       price: price,
       rawText: rawText,
     );
   }
 
-  static double _extractMrp(String text) {
-    // 1. Highest priority: explicit MRP label (e.g., "MRP Rs. 60.00", "M.R.P. ₹ 120", "MRP: 45/-")
+  static double extractMrp(String text) {
     final mrpPatterns = [
       RegExp(
         r'M\.?\s*R\.?\s*P\.?\s*[:\-]?\s*(?:Rs\.?|₹|INR)?\s*([0-9]{1,5}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?)',
@@ -99,6 +122,23 @@ class PacketOcrService {
     return 0.0;
   }
 
+  static String extractWeight(String text) {
+    final match = RegExp(
+      r'\b([0-9]{1,4}(?:\.[0-9]{1,2})?)\s*(kg|g|gm|gms|grams|ml|l|ltr|litre|liters|pcs|pack|fl\s*oz|oz)\b',
+      caseSensitive: false,
+    ).firstMatch(text);
+    if (match == null) return '';
+    final numPart = match.group(1)!.trim();
+    final unitPart = match.group(2)!.toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+    final normalizedUnit = switch (unitPart) {
+      'gm' || 'gms' || 'grams' => 'g',
+      'ltr' || 'litre' || 'liters' => 'L',
+      'l' => 'L',
+      _ => unitPart,
+    };
+    return '$numPart$normalizedUnit';
+  }
+
   static final RegExp _boilerplateLine = RegExp(
     r'\b(m\.?r\.?p\.?|incl\.?|inclusive|all taxes|net\s*(wt|weight|qty|vol|volume)|'
     r'mfd|mfg|pkd|packed|exp|expiry|use\s*by|best\s*before|batch|lot\s*no|'
@@ -116,14 +156,12 @@ class PacketOcrService {
       final line = lines[i];
       if (line.length < 3 || line.length > 52) continue;
       if (_boilerplateLine.hasMatch(line)) continue;
-      // Skip lines that are mostly digits, dates, or symbols.
       final letters = RegExp(r'[A-Za-z]').allMatches(line).length;
       if (letters < 3 || letters < line.length * 0.45) continue;
       if (RegExp(r'₹|Rs\.?|INR|/\-', caseSensitive: false).hasMatch(line)) {
         continue;
       }
 
-      // Favor earlier lines (usually brand/product title) and readable length.
       var score = 100 - (i * 4);
       if (line.length >= 6 && line.length <= 36) score += 15;
       final words = line.split(' ').where((w) => w.isNotEmpty).length;

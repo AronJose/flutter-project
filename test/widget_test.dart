@@ -121,6 +121,8 @@ FSSAI Lic. No. 10012021000071
 ''';
     final result = PacketOcrService.parsePacketText(sample);
     expect(result.name, 'Amul Pasteurized Butter');
+    expect(result.weight, '100g');
+    expect(result.fullName, 'Amul Pasteurized Butter 100g');
     expect(result.price, 60.0);
   });
 
