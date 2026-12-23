@@ -105,25 +105,16 @@ class _CustomerQrScreenState extends State<CustomerQrScreen> {
   }
 
   Future<void> _sendWhatsApp() async {
-    String phone = widget.invoice.customerPhone;
-    final entered = await promptCustomerPhoneDialog(
-      context,
-      initialPhone: phone,
-    );
-    if (entered == null || entered.trim().isEmpty) return;
-    phone = entered.trim();
-
-    final receiptUrl = _qrPayload.startsWith('http') ? _qrPayload : null;
-    final ok = await ReceiptService.sendWhatsAppReceipt(
-      widget.invoice,
-      phone,
-      receiptUrl: receiptUrl,
-    );
-    if (!mounted) return;
-    if (!ok) {
+    try {
+      await ReceiptService.sharePdfFile(
+        widget.invoice,
+        qrData: _qrPayload,
+      );
+    } catch (e) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Could not open WhatsApp. Check the phone number.'),
+        SnackBar(
+          content: Text('Could not share PDF receipt: $e'),
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -330,11 +321,11 @@ class _CustomerQrScreenState extends State<CustomerQrScreen> {
           OutlinedButton.icon(
             onPressed: _sendWhatsApp,
             icon: const Icon(
-              Icons.chat_rounded,
+              Icons.picture_as_pdf_outlined,
               size: 18,
               color: Color(0xFF16A34A),
             ),
-            label: const Text('Send on WhatsApp (Direct Number)'),
+            label: const Text('Send PDF via WhatsApp / Share'),
             style: OutlinedButton.styleFrom(
               foregroundColor: const Color(0xFF15803D),
               side: const BorderSide(color: Color(0xFF86EFAC)),

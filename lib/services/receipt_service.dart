@@ -72,6 +72,37 @@ class ReceiptService {
     return launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 
+  /// Shares the actual receipt PDF file (with a short, clean caption — no long URLs)
+  /// so the customer receives a secure PDF attachment on WhatsApp, Gmail, etc.
+  static Future<void> sharePdfFile(
+    Invoice invoice, {
+    String? qrData,
+  }) async {
+    final bytes = await buildReceiptPdf(invoice, qrData: qrData);
+    final caption = shortDescription(invoice);
+    final subject = 'Receipt ${invoice.invoiceNumber} - ${invoice.shopName}';
+
+    if (!kIsWeb) {
+      final dir = await getTemporaryDirectory();
+      final pdfFile = File('${dir.path}/${invoice.invoiceNumber}.pdf');
+      await pdfFile.writeAsBytes(bytes, flush: true);
+
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(pdfFile.path, mimeType: 'application/pdf')],
+          subject: subject,
+          text: caption,
+        ),
+      );
+      return;
+    }
+
+    await Printing.sharePdf(
+      bytes: bytes,
+      filename: '${invoice.invoiceNumber}.pdf',
+    );
+  }
+
   static Future<Uint8List> buildReceiptPdf(
     Invoice invoice, {
     String? qrData,
