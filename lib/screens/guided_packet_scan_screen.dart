@@ -308,7 +308,9 @@ class _GuidedPacketScanScreenState extends State<GuidedPacketScanScreen> {
                           ),
                         ),
                         Text(
-                          'Barcode ${widget.barcode} not found online — saving locally',
+                          widget.barcode.trim().isEmpty
+                              ? 'No barcode — scanning product directly'
+                              : 'Barcode ${widget.barcode} not found online — saving locally',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(

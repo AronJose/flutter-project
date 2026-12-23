@@ -312,15 +312,17 @@ class PacketOcrService {
       if (line.length < 3 || line.length > 52) continue;
       if (_boilerplateLine.hasMatch(line)) continue;
       final letters = RegExp(r'[A-Za-z]').allMatches(line).length;
-      if (letters < 3 || letters < line.length * 0.45) continue;
+      final alnum = RegExp(r'[A-Za-z0-9]').allMatches(line).length;
+      if (letters < 2 || alnum < line.length * 0.5) continue;
       if (RegExp(r'₹|Rs\.?|INR|/\-', caseSensitive: false).hasMatch(line)) {
         continue;
       }
 
-      var score = 100 - (i * 4);
-      if (line.length >= 6 && line.length <= 36) score += 15;
+      var score = 100 - (i * 8);
+      if (i == 0) score += 20;
+      if (line.length >= 4 && line.length <= 36) score += 10;
       final words = line.split(' ').where((w) => w.isNotEmpty).length;
-      if (words >= 2 && words <= 5) score += 15;
+      if (words >= 2 && words <= 5) score += 8;
 
       if (score > bestScore) {
         bestScore = score;

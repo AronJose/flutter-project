@@ -192,6 +192,75 @@ class _ScannerScreenState extends State<ScannerScreen> {
     }
   }
 
+  /// Directly analyzes a product packet/label with NO barcode using the guided live camera.
+  Future<void> _scanProductWithoutBarcode() async {
+    if (kIsWeb) {
+      await _openManualAdd();
+      return;
+    }
+    if (_cameraPaused) return;
+    setState(() => _cameraPaused = true);
+    try {
+      await _scannerController.stop();
+    } catch (_) {}
+    if (!mounted) return;
+
+    PacketScanResult? scanned;
+    try {
+      scanned = await Navigator.of(context).push<PacketScanResult>(
+        MaterialPageRoute(
+          builder: (_) => GuidedPacketScanScreen(
+            barcode: '',
+            currencySymbol: widget.controller.settings.currencySymbol,
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _cameraPaused = false);
+        try {
+          await _scannerController.start();
+        } catch (_) {}
+      }
+    }
+
+    if (!mounted || scanned == null) return;
+    final fullName = scanned.fullName;
+    final price = scanned.price;
+
+    if (fullName.isNotEmpty && price > 0) {
+      final item = BillItem(
+        id: 'item_${DateTime.now().microsecondsSinceEpoch}',
+        barcode: '',
+        name: fullName,
+        brand: '',
+        price: price,
+        quantity: 1,
+        source: 'Product Camera',
+      );
+      widget.controller.addOrUpdateItem(item);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Added "$fullName" (${widget.controller.formatMoney(price)})!',
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    final added = await showItemEditorSheet(
+      context,
+      initialName: fullName,
+      initialPrice: price,
+      currencySymbol: widget.controller.settings.currencySymbol,
+    );
+    if (added != null) {
+      widget.controller.addOrUpdateItem(added);
+    }
+  }
+
   void _playScanFeedback({required bool success}) {
     if (success) {
       HapticFeedback.mediumImpact();
@@ -1172,13 +1241,25 @@ class _ScannerScreenState extends State<ScannerScreen> {
                 ],
               ),
             ),
+            IconButton.filledTonal(
+              tooltip: 'Scan product without barcode (Camera AI)',
+              onPressed: _scanProductWithoutBarcode,
+              style: IconButton.styleFrom(
+                padding: const EdgeInsets.all(13),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+              icon: const Icon(Icons.camera_alt_outlined, size: 22),
+            ),
+            const SizedBox(width: 8),
             FilledButton.icon(
               onPressed: ctrl.items.isEmpty ? null : _goToBillReview,
               icon: const Icon(Icons.arrow_forward_rounded),
               label: const Text('Next • Bill'),
               style: FilledButton.styleFrom(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
+                    const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14),
                 ),

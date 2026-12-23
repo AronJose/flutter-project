@@ -136,6 +136,18 @@ MRP ₹ 1,299.00
     expect(elec.category, ProductCategory.electronics);
     expect(elec.weight.contains('65W'), isTrue);
     expect(elec.price, 1299.0);
+
+    const wd40Sample = '''
+WD-40
+MULTI-USE PRODUCT
+170 g
+MRP ₹ 260.00
+Rs. 1.53 Per g
+''';
+    final wd40 = PacketOcrService.parsePacketText(wd40Sample);
+    expect(wd40.name, 'WD-40');
+    expect(wd40.weight, '170g');
+    expect(wd40.price, 260.0);
   });
 
   test('ReceiptService builds Indian WhatsApp link and short PDF description', () {
