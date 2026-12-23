@@ -173,117 +173,98 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: 12),
           Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Customer QR Web Receipt URL (Optional)',
-                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'When you deploy the web build of this app (e.g. Firebase Hosting / Cloud Run), paste that URL here. Every generated QR will then open the live Print / Save / Email receipt page on your customer\'s phone.',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _receiptUrlCtrl,
-                    keyboardType: TextInputType.url,
-                    decoration: const InputDecoration(
-                      labelText: 'Receipt Base URL',
-                      hintText: 'https://your-bill-app.web.app',
-                      prefixIcon: Icon(Icons.link_rounded),
-                    ),
-                  ),
-                ],
+            clipBehavior: Clip.antiAlias,
+            child: ExpansionTile(
+              initiallyExpanded: false,
+              leading: Icon(
+                Icons.tune_rounded,
+                color: scheme.onSurfaceVariant,
               ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Google Custom Search API (Optional)',
-                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'By default, the AI Lookup Bot searches Open Food Facts & UPCitemdb for free. Add your own Google Custom Search API key & Engine ID to search Google directly for product names, brands, and price hints (stored locally on this device only).',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _googleKeyCtrl,
-                    obscureText: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Google API Key',
-                      prefixIcon: Icon(Icons.vpn_key_outlined),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _googleCseCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Search Engine ID (cx)',
-                      prefixIcon: Icon(Icons.search_rounded),
-                    ),
-                  ),
-                ],
+              title: const Text(
+                'Advanced / Developer Settings',
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
               ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Direct Email PDF (Gmail SMTP — Optional)',
-                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Enter your Gmail address and a 16-digit Google App Password to send the attached PDF receipt directly to customers without opening the email app. Stored locally on this device only.',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _smtpEmailCtrl,
-                    keyboardType: TextInputType.emailAddress,
-                    decoration: const InputDecoration(
-                      labelText: 'Sender Gmail Address',
-                      hintText: 'yourshop@gmail.com',
-                      prefixIcon: Icon(Icons.alternate_email_rounded),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _smtpPasswordCtrl,
-                    obscureText: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Gmail App Password',
-                      prefixIcon: Icon(Icons.lock_outline_rounded),
-                    ),
-                  ),
-                ],
+              subtitle: Text(
+                'Optional API keys, receipt URL & direct email SMTP',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: scheme.onSurfaceVariant,
+                ),
               ),
+              childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              children: [
+                const Divider(height: 1),
+                const SizedBox(height: 14),
+                const Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'Customer QR Web Receipt URL',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _receiptUrlCtrl,
+                  keyboardType: TextInputType.url,
+                  decoration: const InputDecoration(
+                    labelText: 'Receipt Base URL',
+                    hintText: 'https://your-bill-app.web.app',
+                    prefixIcon: Icon(Icons.link_rounded),
+                  ),
+                ),
+                const SizedBox(height: 18),
+                const Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'Google Custom Search API',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _googleKeyCtrl,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Google API Key',
+                    prefixIcon: Icon(Icons.vpn_key_outlined),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _googleCseCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Search Engine ID (cx)',
+                    prefixIcon: Icon(Icons.search_rounded),
+                  ),
+                ),
+                const SizedBox(height: 18),
+                const Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'Direct Email PDF (Gmail SMTP)',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _smtpEmailCtrl,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration: const InputDecoration(
+                    labelText: 'Sender Gmail Address',
+                    hintText: 'yourshop@gmail.com',
+                    prefixIcon: Icon(Icons.alternate_email_rounded),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _smtpPasswordCtrl,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Gmail App Password',
+                    prefixIcon: Icon(Icons.lock_outline_rounded),
+                  ),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 20),
