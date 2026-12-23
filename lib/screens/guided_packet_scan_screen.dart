@@ -40,6 +40,8 @@ class _GuidedPacketScanScreenState extends State<GuidedPacketScanScreen> {
   String? _cameraError;
 
   late _GuidedStep _step;
+  ProductCategory _category = ProductCategory.general;
+  bool _categoryLockedByUser = false;
   String _confirmedName = '';
   String _confirmedWeight = '';
   double _confirmedPrice = 0.0;
@@ -53,6 +55,9 @@ class _GuidedPacketScanScreenState extends State<GuidedPacketScanScreen> {
     super.initState();
     _confirmedName = (widget.initialName ?? '').trim();
     _confirmedPrice = widget.initialPrice ?? 0.0;
+    if (_confirmedName.isNotEmpty) {
+      _category = PacketOcrService.detectCategory(_confirmedName);
+    }
     _step = _confirmedName.isEmpty
         ? _GuidedStep.name
         : _confirmedPrice <= 0
@@ -138,11 +143,20 @@ class _GuidedPacketScanScreenState extends State<GuidedPacketScanScreen> {
       photo = await ctrl.takePicture();
       final input = InputImage.fromFilePath(photo.path);
       final recognized = await recognizer.processImage(input);
-      final parsed = PacketOcrService.parsePacketText(recognized.text);
+      final parsed = PacketOcrService.parsePacketText(
+        recognized.text,
+        categoryOverride: _categoryLockedByUser ? _category : null,
+      );
 
       if (!mounted) return;
 
       var updated = false;
+      if (!_categoryLockedByUser &&
+          parsed.category != ProductCategory.general &&
+          parsed.category != _category) {
+        _category = parsed.category;
+        updated = true;
+      }
       if (parsed.name.isNotEmpty && parsed.name != _liveCandidateName) {
         _liveCandidateName = parsed.name;
         updated = true;
@@ -325,13 +339,50 @@ class _GuidedPacketScanScreenState extends State<GuidedPacketScanScreen> {
                 children: [
                   _stepChip('1. Name', _step == _GuidedStep.name, _confirmedName.isNotEmpty),
                   const SizedBox(width: 6),
-                  _stepChip('2. Weight', _step == _GuidedStep.weight, _confirmedWeight.isNotEmpty),
+                  _stepChip('2. ${_category.specChipLabel}', _step == _GuidedStep.weight, _confirmedWeight.isNotEmpty),
                   const SizedBox(width: 6),
                   _stepChip('3. MRP', _step == _GuidedStep.price, _confirmedPrice > 0),
                 ],
               ),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
+            // Product category chips (auto-detected or manual override)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  for (final cat in ProductCategory.values) ...[
+                    ChoiceChip(
+                      label: Text(
+                        cat.label,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: _category == cat
+                              ? Colors.white
+                              : Colors.white70,
+                        ),
+                      ),
+                      selected: _category == cat,
+                      selectedColor: const Color(0xFF4F46E5),
+                      backgroundColor: Colors.white10,
+                      side: BorderSide.none,
+                      visualDensity: VisualDensity.compact,
+                      onSelected: (_) {
+                        setState(() {
+                          _category = cat;
+                          _categoryLockedByUser = true;
+                        });
+                      },
+                    ),
+                    if (cat != ProductCategory.values.last)
+                      const SizedBox(width: 8),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
             // Live camera area
             Expanded(
               child: Padding(

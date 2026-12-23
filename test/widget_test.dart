@@ -122,9 +122,20 @@ FSSAI Lic. No. 10012021000071
 ''';
     final result = PacketOcrService.parsePacketText(sample);
     expect(result.name, 'Amul Pasteurized Butter');
+    expect(result.category, ProductCategory.grocery);
     expect(result.weight, '100g');
     expect(result.fullName, 'Amul Pasteurized Butter 100g');
     expect(result.price, 60.0);
+
+    const elecSample = '''
+Fast USB-C Charger
+Input: 240V Output: 65W
+MRP ₹ 1,299.00
+''';
+    final elec = PacketOcrService.parsePacketText(elecSample);
+    expect(elec.category, ProductCategory.electronics);
+    expect(elec.weight.contains('65W'), isTrue);
+    expect(elec.price, 1299.0);
   });
 
   test('ReceiptService builds Indian WhatsApp link and short PDF description', () {
