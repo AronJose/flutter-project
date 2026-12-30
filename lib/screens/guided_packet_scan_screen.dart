@@ -14,6 +14,7 @@ enum _GuidedStep { name, weight, price }
 class GuidedPacketScanScreen extends StatefulWidget {
   final String barcode;
   final String? initialName;
+  final String? initialWeight;
   final double? initialPrice;
   final String currencySymbol;
 
@@ -21,6 +22,7 @@ class GuidedPacketScanScreen extends StatefulWidget {
     super.key,
     required this.barcode,
     this.initialName,
+    this.initialWeight,
     this.initialPrice,
     this.currencySymbol = '₹',
   });
@@ -42,6 +44,7 @@ class _GuidedPacketScanScreenState extends State<GuidedPacketScanScreen> {
   late _GuidedStep _step;
   ProductCategory _category = ProductCategory.general;
   bool _categoryLockedByUser = false;
+  String _electronicsType = '';
   String _confirmedName = '';
   String _confirmedWeight = '';
   double _confirmedPrice = 0.0;
@@ -54,15 +57,16 @@ class _GuidedPacketScanScreenState extends State<GuidedPacketScanScreen> {
   void initState() {
     super.initState();
     _confirmedName = (widget.initialName ?? '').trim();
+    _confirmedWeight = (widget.initialWeight ?? '').trim();
     _confirmedPrice = widget.initialPrice ?? 0.0;
     if (_confirmedName.isNotEmpty) {
       _category = PacketOcrService.detectCategory(_confirmedName);
     }
     _step = _confirmedName.isEmpty
         ? _GuidedStep.name
-        : _confirmedPrice <= 0
-            ? _GuidedStep.price
-            : _GuidedStep.weight;
+        : _confirmedWeight.isEmpty
+            ? _GuidedStep.weight
+            : _GuidedStep.price;
 
     if (!kIsWeb) {
       _recognizer = TextRecognizer(script: TextRecognitionScript.latin);
@@ -384,6 +388,47 @@ class _GuidedPacketScanScreenState extends State<GuidedPacketScanScreen> {
                 ],
               ),
             ),
+            if (_category == ProductCategory.electronics) ...[
+              const SizedBox(height: 6),
+              SizedBox(
+                height: 32,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  children: [
+                    for (final type in const [
+                      'Laptop',
+                      'Phone',
+                      'AC',
+                      'TV',
+                      'Charger',
+                      'Other',
+                    ]) ...[
+                      ChoiceChip(
+                        label: Text(
+                          type,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: _electronicsType == type
+                                ? Colors.white
+                                : Colors.white70,
+                          ),
+                        ),
+                        selected: _electronicsType == type,
+                        selectedColor: const Color(0xFF0F766E),
+                        backgroundColor: Colors.white10,
+                        side: BorderSide.none,
+                        visualDensity: VisualDensity.compact,
+                        onSelected: (_) {
+                          setState(() => _electronicsType = type);
+                        },
+                      ),
+                      const SizedBox(width: 6),
+                    ],
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 8),
             // Live camera area
             Expanded(

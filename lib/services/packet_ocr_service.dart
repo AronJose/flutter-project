@@ -162,15 +162,33 @@ class PacketOcrService {
   }
 
   static double extractMrp(String text) {
+    // Remove per-unit rate annotations like "(₹ 0.70/g)", "Rs. 1.53 Per g", "₹0.50/ml"
+    // so they are never mistaken for the product's actual MRP.
+    final cleaned = text.replaceAll(
+      RegExp(
+        r'(?:₹|Rs\.?|INR)?\s*[0-9]+(?:\.[0-9]{1,2})?\s*(?:/|per\s+)(?:g|gm|gms|kg|ml|l|ltr|unit|pc|pcs|tab|cap)\b',
+        caseSensitive: false,
+      ),
+      ' ',
+    );
+
     final mrpPatterns = [
+      // 1. Direct MRP label (e.g., "MRP Rs. 60.00", "M.R.P. ₹ 120", "MRP: 45/-")
       RegExp(
         r'M\.?\s*R\.?\s*P\.?\s*[:\-]?\s*(?:Rs\.?|₹|INR)?\s*([0-9]{1,6}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?)',
         caseSensitive: false,
       ),
+      // 2. MRP separated by "Incl. of all taxes" (e.g., Tata Soulfull: "MRP ₹\nIncl. of all taxes\n489")
+      RegExp(
+        r'M\.?\s*R\.?\s*P\.?[\s\S]{0,60}?(?:incl\.?\s*of\s*all\s*taxes|inclusive\s*of\s*all\s*taxes)[\s\S]{0,40}?([0-9]{1,6}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?)',
+        caseSensitive: false,
+      ),
+      // 3. Explicit currency symbol (e.g., "₹ 260.00", "Rs. 489")
       RegExp(
         r'(?:₹|Rs\.?|INR)\s*[:\-]?\s*([0-9]{1,6}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?)',
         caseSensitive: false,
       ),
+      // 4. Trailing "/-" format (e.g., "45/-")
       RegExp(
         r'([0-9]{1,5}(?:\.[0-9]{1,2})?)\s*/\s*-',
         caseSensitive: false,
@@ -178,7 +196,7 @@ class PacketOcrService {
     ];
 
     for (final pattern in mrpPatterns) {
-      for (final match in pattern.allMatches(text)) {
+      for (final match in pattern.allMatches(cleaned)) {
         final raw = match.group(1)?.replaceAll(',', '');
         final val = double.tryParse(raw ?? '');
         if (val != null && val > 0 && val <= 500000) {

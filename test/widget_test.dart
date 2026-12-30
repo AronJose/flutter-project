@@ -148,6 +148,19 @@ Rs. 1.53 Per g
     expect(wd40.name, 'WD-40');
     expect(wd40.weight, '170g');
     expect(wd40.price, 260.0);
+
+    const tataSample = '''
+Tata Soulfull Millet Muesli
+NET QUANTITY: 700 g
+MRP ₹
+Incl. of all taxes
+489 (₹ 0.70/g)
+BN: CC6J240489
+''';
+    final tata = PacketOcrService.parsePacketText(tataSample);
+    expect(tata.name, 'Tata Soulfull Millet Muesli');
+    expect(tata.weight, '700g');
+    expect(tata.price, 489.0);
   });
 
   test('ReceiptService builds Indian WhatsApp link and short PDF description', () {
