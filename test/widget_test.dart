@@ -1,5 +1,6 @@
 import 'package:flutter_project/main.dart';
 import 'package:flutter_project/models/bill_models.dart';
+import 'package:flutter_project/services/gemini_vision_service.dart';
 import 'package:flutter_project/services/packet_ocr_service.dart';
 import 'package:flutter_project/services/product_lookup_service.dart';
 import 'package:flutter_project/services/receipt_service.dart';
@@ -161,6 +162,26 @@ BN: CC6J240489
     expect(tata.name, 'Tata Soulfull Millet Muesli');
     expect(tata.weight, '700g');
     expect(tata.price, 489.0);
+  });
+
+  test('GeminiVisionService parses structured JSON product response', () {
+    const raw = '''
+```json
+{
+  "name": "Tata Soulfull Millet Muesli",
+  "brand": "Tata Soulfull",
+  "category": "grocery",
+  "spec": "700 g",
+  "price": 489
+}
+```
+''';
+    final result = GeminiVisionService.parseGeminiJson(raw);
+    expect(result.name, 'Tata Soulfull Millet Muesli');
+    expect(result.brand, 'Tata Soulfull');
+    expect(result.category, ProductCategory.grocery);
+    expect(result.weight, '700 g');
+    expect(result.price, 489.0);
   });
 
   test('ReceiptService builds Indian WhatsApp link and short PDF description', () {

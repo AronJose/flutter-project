@@ -22,6 +22,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late final TextEditingController _googleCseCtrl;
   late final TextEditingController _smtpEmailCtrl;
   late final TextEditingController _smtpPasswordCtrl;
+  late final TextEditingController _geminiKeyCtrl;
   late double _defaultTaxRate;
 
   @override
@@ -37,6 +38,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _googleCseCtrl = TextEditingController(text: s.googleCseId);
     _smtpEmailCtrl = TextEditingController(text: s.smtpEmail);
     _smtpPasswordCtrl = TextEditingController(text: s.smtpAppPassword);
+    _geminiKeyCtrl = TextEditingController(text: s.geminiApiKey);
     _defaultTaxRate = s.defaultTaxRate;
   }
 
@@ -51,6 +53,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _googleCseCtrl.dispose();
     _smtpEmailCtrl.dispose();
     _smtpPasswordCtrl.dispose();
+    _geminiKeyCtrl.dispose();
     super.dispose();
   }
 
@@ -70,6 +73,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       googleCseId: _googleCseCtrl.text.trim(),
       smtpEmail: _smtpEmailCtrl.text.trim(),
       smtpAppPassword: _smtpPasswordCtrl.text.trim(),
+      geminiApiKey: _geminiKeyCtrl.text.trim(),
     );
     await widget.controller.updateSettings(updated);
     if (!mounted) return;
@@ -262,6 +266,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   decoration: const InputDecoration(
                     labelText: 'Gmail App Password',
                     prefixIcon: Icon(Icons.lock_outline_rounded),
+                  ),
+                ),
+                const SizedBox(height: 18),
+                const Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'Gemini Vision AI (1-Photo Smart Scan)',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _geminiKeyCtrl,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Gemini API Key',
+                    prefixIcon: Icon(Icons.auto_awesome_outlined),
                   ),
                 ),
               ],

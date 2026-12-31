@@ -245,6 +245,7 @@ class ShopSettings {
   final String googleCseId;
   final String smtpEmail;
   final String smtpAppPassword;
+  final String geminiApiKey;
 
   const ShopSettings({
     this.shopName = 'ScanBill Smart Store',
@@ -257,6 +258,7 @@ class ShopSettings {
     this.googleCseId = '',
     this.smtpEmail = '',
     this.smtpAppPassword = '',
+    this.geminiApiKey = '',
   });
 
   bool get hasGoogleSearchConfig =>
@@ -264,6 +266,8 @@ class ShopSettings {
 
   bool get hasSmtpConfig =>
       smtpEmail.trim().isNotEmpty && smtpAppPassword.trim().isNotEmpty;
+
+  bool get hasGeminiConfig => geminiApiKey.trim().isNotEmpty;
 
   ShopSettings copyWith({
     String? shopName,
@@ -276,6 +280,7 @@ class ShopSettings {
     String? googleCseId,
     String? smtpEmail,
     String? smtpAppPassword,
+    String? geminiApiKey,
   }) {
     return ShopSettings(
       shopName: shopName ?? this.shopName,
@@ -288,6 +293,7 @@ class ShopSettings {
       googleCseId: googleCseId ?? this.googleCseId,
       smtpEmail: smtpEmail ?? this.smtpEmail,
       smtpAppPassword: smtpAppPassword ?? this.smtpAppPassword,
+      geminiApiKey: geminiApiKey ?? this.geminiApiKey,
     );
   }
 
@@ -302,6 +308,7 @@ class ShopSettings {
         'googleCseId': googleCseId,
         'smtpEmail': smtpEmail,
         'smtpAppPassword': smtpAppPassword,
+        'geminiApiKey': geminiApiKey,
       };
 
   factory ShopSettings.fromJson(Map<String, dynamic> json) => ShopSettings(
@@ -318,6 +325,7 @@ class ShopSettings {
         googleCseId: json['googleCseId']?.toString() ?? '',
         smtpEmail: json['smtpEmail']?.toString() ?? '',
         smtpAppPassword: json['smtpAppPassword']?.toString() ?? '',
+        geminiApiKey: json['geminiApiKey']?.toString() ?? '',
       );
 }
 

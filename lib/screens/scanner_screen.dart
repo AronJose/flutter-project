@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../models/bill_models.dart';
+import '../services/gemini_vision_service.dart';
 import '../services/packet_ocr_service.dart';
 import '../services/product_lookup_service.dart';
 import '../state/billing_controller.dart';
@@ -207,14 +208,33 @@ class _ScannerScreenState extends State<ScannerScreen> {
 
     PacketScanResult? scanned;
     try {
-      scanned = await Navigator.of(context).push<PacketScanResult>(
-        MaterialPageRoute(
-          builder: (_) => GuidedPacketScanScreen(
-            barcode: '',
-            currencySymbol: widget.controller.settings.currencySymbol,
+      if (widget.controller.settings.hasGeminiConfig) {
+        try {
+          scanned = await GeminiVisionService.captureAndAnalyze(
+            apiKey: widget.controller.settings.geminiApiKey,
+          );
+          if (scanned == null) return;
+        } catch (e) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text('Gemini scan unavailable ($e) — using offline OCR'),
+                behavior: SnackBarBehavior.floating,
+              ),
+            );
+          }
+        }
+      }
+      if (scanned == null && mounted) {
+        scanned = await Navigator.of(context).push<PacketScanResult>(
+          MaterialPageRoute(
+            builder: (_) => GuidedPacketScanScreen(
+              barcode: '',
+              currencySymbol: widget.controller.settings.currencySymbol,
+            ),
           ),
-        ),
-      );
+        );
+      }
     } finally {
       if (mounted) {
         setState(() => _cameraPaused = false);
